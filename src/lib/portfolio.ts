@@ -546,8 +546,8 @@ function normalizeSeoSettings(raw: unknown): SeoSettingsContent {
           ? data.available_for_work
           : DEFAULT_SEO_SETTINGS.availableForWork,
     availabilityText: pickOptionalString(data, ['availabilityText', 'availability_text', 'statusText', 'status_text'], ''),
-    faviconUrl: pickString(data, ['faviconUrl', 'favicon_url'], DEFAULT_SEO_SETTINGS.faviconUrl),
-    ogImageUrl: pickString(data, ['ogImageUrl', 'og_image_url', 'ogImage'], DEFAULT_SEO_SETTINGS.ogImageUrl),
+    faviconUrl: pickOptionalString(data, ['faviconUrl', 'favicon_url'], DEFAULT_SEO_SETTINGS.faviconUrl),
+    ogImageUrl: pickOptionalString(data, ['ogImageUrl', 'og_image_url', 'ogImage'], DEFAULT_SEO_SETTINGS.ogImageUrl),
   }
 }
 
@@ -1232,6 +1232,24 @@ export async function uploadPortfolioAsset(file: File, folder: 'headshots' | 'pr
 
   const { data } = supabase.storage.from('portfolio-assets').getPublicUrl(filePath)
   return data.publicUrl
+}
+
+const PORTFOLIO_ASSETS_PUBLIC_MARKER = '/storage/v1/object/public/portfolio-assets/'
+
+export async function deletePortfolioAssetByUrl(publicUrl: string): Promise<void> {
+  if (!supabase || !publicUrl) return
+  const markerIndex = publicUrl.indexOf(PORTFOLIO_ASSETS_PUBLIC_MARKER)
+  if (markerIndex === -1) return
+
+  const rawPath = publicUrl.slice(markerIndex + PORTFOLIO_ASSETS_PUBLIC_MARKER.length).split('?')[0]
+  if (!rawPath) return
+
+  try {
+    const objectPath = decodeURIComponent(rawPath)
+    await supabase.storage.from('portfolio-assets').remove([objectPath])
+  } catch {
+    // Ignore storage delete errors (e.g., if bucket RLS only allows upload/read) so metadata still clears.
+  }
 }
 
 export type ProjectPayload = {

@@ -32,6 +32,7 @@ import {
   DEFAULT_PORTFOLIO_DATA,
   createProjectRow,
   deleteLeadRow,
+  deletePortfolioAssetByUrl,
   deleteProjectRow,
   deletePublicReviewRow,
   fetchAdminPortfolioState,
@@ -417,6 +418,7 @@ export default function AdminPage() {
   const [savingSeo, setSavingSeo] = useState(false)
   const [uploadingFavicon, setUploadingFavicon] = useState(false)
   const [uploadingOgImage, setUploadingOgImage] = useState(false)
+  const [deletingSeoField, setDeletingSeoField] = useState<'faviconUrl' | 'ogImageUrl' | null>(null)
   const [savingWorkMeta, setSavingWorkMeta] = useState(false)
   const [savingProcess, setSavingProcess] = useState(false)
   const [savingServices, setSavingServices] = useState(false)
@@ -904,6 +906,25 @@ export default function AdminPage() {
     } finally {
       setUploadingFavicon(false)
       setUploadingOgImage(false)
+    }
+  }
+
+  const handleSeoAssetDelete = async (field: 'faviconUrl' | 'ogImageUrl') => {
+    const previousUrl = seoSettings[field]
+    if (!previousUrl) return
+
+    setDeletingSeoField(field)
+    try {
+      await deletePortfolioAssetByUrl(previousUrl)
+      const nextSettings: SeoSettingsContent = { ...seoSettings, [field]: '' }
+      setSeoSettings(nextSettings)
+      await upsertSiteContentSection('seo_settings', nextSettings)
+      setIsSiteContentEmpty(false)
+      showToast('success', field === 'faviconUrl' ? 'Favicon removed.' : 'OG share image removed.')
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Failed to remove asset.')
+    } finally {
+      setDeletingSeoField(null)
     }
   }
 
@@ -3534,7 +3555,7 @@ export default function AdminPage() {
                 </div>
                 <button
                   type="submit"
-                  disabled={savingSeo || uploadingFavicon || uploadingOgImage}
+                  disabled={savingSeo || uploadingFavicon || uploadingOgImage || deletingSeoField !== null}
                   className={primaryBtnClass}
                 >
                   {savingSeo ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
@@ -3603,17 +3624,34 @@ export default function AdminPage() {
                         )}
                       </div>
                       <div className="flex-1 space-y-2">
-                        <label className={`${secondaryBtnClass} cursor-pointer`}>
-                          {uploadingFavicon ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
-                          {uploadingFavicon ? 'Uploading...' : 'Upload Favicon'}
-                          <input
-                            type="file"
-                            accept="image/png,image/x-icon,image/svg+xml,image/webp"
-                            disabled={uploadingFavicon}
-                            onChange={(e) => handleSeoAssetUpload(e, 'faviconUrl')}
-                            className="sr-only"
-                          />
-                        </label>
+                        <div className="flex flex-wrap gap-2">
+                          <label className={`${secondaryBtnClass} cursor-pointer`}>
+                            {uploadingFavicon ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
+                            {uploadingFavicon ? 'Uploading...' : 'Upload Favicon'}
+                            <input
+                              type="file"
+                              accept="image/png,image/x-icon,image/svg+xml,image/webp"
+                              disabled={uploadingFavicon || deletingSeoField === 'faviconUrl'}
+                              onChange={(e) => handleSeoAssetUpload(e, 'faviconUrl')}
+                              className="sr-only"
+                            />
+                          </label>
+                          {seoSettings.faviconUrl && (
+                            <button
+                              type="button"
+                              disabled={uploadingFavicon || deletingSeoField === 'faviconUrl'}
+                              onClick={() => handleSeoAssetDelete('faviconUrl')}
+                              className={`${secondaryBtnClass} hover:border-red-200 hover:bg-red-50 hover:text-red-700`}
+                            >
+                              {deletingSeoField === 'faviconUrl' ? (
+                                <Loader2 size={14} className="animate-spin" />
+                              ) : (
+                                <Trash2 size={14} />
+                              )}
+                              Delete
+                            </button>
+                          )}
+                        </div>
                         <input
                           type="text"
                           value={seoSettings.faviconUrl}
@@ -3638,17 +3676,34 @@ export default function AdminPage() {
                         )}
                       </div>
                       <div className="flex-1 space-y-2">
-                        <label className={`${secondaryBtnClass} cursor-pointer`}>
-                          {uploadingOgImage ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
-                          {uploadingOgImage ? 'Uploading...' : 'Upload OG Image'}
-                          <input
-                            type="file"
-                            accept="image/*"
-                            disabled={uploadingOgImage}
-                            onChange={(e) => handleSeoAssetUpload(e, 'ogImageUrl')}
-                            className="sr-only"
-                          />
-                        </label>
+                        <div className="flex flex-wrap gap-2">
+                          <label className={`${secondaryBtnClass} cursor-pointer`}>
+                            {uploadingOgImage ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
+                            {uploadingOgImage ? 'Uploading...' : 'Upload OG Image'}
+                            <input
+                              type="file"
+                              accept="image/*"
+                              disabled={uploadingOgImage || deletingSeoField === 'ogImageUrl'}
+                              onChange={(e) => handleSeoAssetUpload(e, 'ogImageUrl')}
+                              className="sr-only"
+                            />
+                          </label>
+                          {seoSettings.ogImageUrl && (
+                            <button
+                              type="button"
+                              disabled={uploadingOgImage || deletingSeoField === 'ogImageUrl'}
+                              onClick={() => handleSeoAssetDelete('ogImageUrl')}
+                              className={`${secondaryBtnClass} hover:border-red-200 hover:bg-red-50 hover:text-red-700`}
+                            >
+                              {deletingSeoField === 'ogImageUrl' ? (
+                                <Loader2 size={14} className="animate-spin" />
+                              ) : (
+                                <Trash2 size={14} />
+                              )}
+                              Delete
+                            </button>
+                          )}
+                        </div>
                         <input
                           type="text"
                           value={seoSettings.ogImageUrl}
