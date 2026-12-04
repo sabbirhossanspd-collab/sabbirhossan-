@@ -78,6 +78,11 @@ grant select, insert, update, delete on public.reviews to authenticated;
 
 alter table public.reviews enable row level security;
 
+drop policy if exists "Public read approved reviews" on public.reviews;
+drop policy if exists "Public submit reviews" on public.reviews;
+drop policy if exists "Authenticated update reviews" on public.reviews;
+drop policy if exists "Authenticated delete reviews" on public.reviews;
+
 create policy "Public read approved reviews"
   on public.reviews for select to anon, authenticated
   using (is_approved = true or auth.role() = 'authenticated');
@@ -86,9 +91,13 @@ create policy "Public submit reviews"
   on public.reviews for insert to anon, authenticated
   with check (is_approved = false);
 
-create policy "Authenticated manage reviews"
-  on public.reviews for update, delete to authenticated
-  using (true) with check (true);`
+create policy "Authenticated update reviews"
+  on public.reviews for update to authenticated
+  using (true) with check (true);
+
+create policy "Authenticated delete reviews"
+  on public.reviews for delete to authenticated
+  using (true);`
 
 const SOCIAL_PLATFORMS = [
   { value: 'github', label: 'GitHub' },
