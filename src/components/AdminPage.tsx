@@ -8,6 +8,7 @@ import {
   ArrowUpRight,
   Check,
   Database,
+  Download,
   ImagePlus,
   Loader2,
   Lock,
@@ -25,6 +26,7 @@ import {
   createProjectRow,
   deleteProjectRow,
   fetchAdminPortfolioState,
+  importPortfolioBackup,
   persistProjectOrder,
   seedInitialPortfolioData,
   toProjectPayload,
@@ -32,13 +34,18 @@ import {
   uploadPortfolioAsset,
   upsertSiteContentSection,
   type AboutContent,
+  type CustomSection,
+  type CustomSectionLayout,
   type FooterContent,
   type HeroContent,
+  type PortfolioData,
+  type ProcessContent,
   type ProjectCategory,
   type ProjectItem,
   type ServicesContent,
-  type SocialLinkItem,
+  type SiteMetaContent,
   type StackContent,
+  type WorkMetaContent,
 } from '../lib/portfolio'
 import { isCustomIconUrl, PORTFOLIO_ICON_OPTIONS, renderPortfolioIcon } from '../lib/icons'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
@@ -79,7 +86,7 @@ type ToastState = {
 type ProjectDraft = {
   id?: string
   title: string
-  category: ProjectCategory
+  tagsInput: string
   tag: string
   role: string
   problem: string
@@ -95,7 +102,7 @@ type ProjectDraft = {
 function emptyProjectDraft(nextOrder: number): ProjectDraft {
   return {
     title: '',
-    category: 'Web',
+    tagsInput: 'Web',
     tag: 'CLIENT DELIVERY',
     role: '',
     problem: '',
@@ -110,12 +117,11 @@ function emptyProjectDraft(nextOrder: number): ProjectDraft {
 }
 
 function projectToDraft(project: ProjectItem): ProjectDraft {
-  const category: ProjectCategory =
-    project.category === 'SaaS' || project.category === 'Automation' ? project.category : 'Web'
+  const tags = project.tags.length > 0 ? project.tags : [project.category || 'Web']
   return {
     id: project.id,
     title: project.title,
-    category,
+    tagsInput: tags.join(', '),
     tag: project.badge,
     role: project.role,
     problem: project.problem,
@@ -239,19 +245,27 @@ export default function AdminPage() {
   const [toast, setToast] = useState<ToastState>(null)
 
   // Editable sections state
+  const [siteMeta, setSiteMeta] = useState<SiteMetaContent>(DEFAULT_PORTFOLIO_DATA.siteMeta)
   const [hero, setHero] = useState<HeroContent>(DEFAULT_PORTFOLIO_DATA.hero)
+  const [workMeta, setWorkMeta] = useState<WorkMetaContent>(DEFAULT_PORTFOLIO_DATA.workMeta)
+  const [process, setProcess] = useState<ProcessContent>(DEFAULT_PORTFOLIO_DATA.process)
   const [about, setAbout] = useState<AboutContent>(DEFAULT_PORTFOLIO_DATA.about)
   const [services, setServices] = useState<ServicesContent>(DEFAULT_PORTFOLIO_DATA.services)
   const [stack, setStack] = useState<StackContent>(DEFAULT_PORTFOLIO_DATA.stack)
   const [footer, setFooter] = useState<FooterContent>(DEFAULT_PORTFOLIO_DATA.footer)
+  const [customSections, setCustomSections] = useState<CustomSection[]>(DEFAULT_PORTFOLIO_DATA.customSections)
   const [projects, setProjects] = useState<ProjectItem[]>(DEFAULT_PORTFOLIO_DATA.projects)
 
   // Saving / uploading indicators
   const [savingHeroAbout, setSavingHeroAbout] = useState(false)
   const [uploadingHeadshot, setUploadingHeadshot] = useState(false)
+  const [savingWorkMeta, setSavingWorkMeta] = useState(false)
+  const [savingProcess, setSavingProcess] = useState(false)
   const [savingServices, setSavingServices] = useState(false)
   const [savingStack, setSavingStack] = useState(false)
+  const [savingCustomSections, setSavingCustomSections] = useState(false)
   const [savingFooter, setSavingFooter] = useState(false)
+  const [importingBackup, setImportingBackup] = useState(false)
 
   // Projects CRUD state
   const [projectDraft, setProjectDraft] = useState<ProjectDraft | null>(null)
@@ -276,11 +290,15 @@ export default function AdminPage() {
       const normalizedParagraphs = [...state.portfolio.about.paragraphs]
       while (normalizedParagraphs.length < 3) normalizedParagraphs.push('')
 
+      setSiteMeta(state.portfolio.siteMeta)
       setHero(state.portfolio.hero)
+      setWorkMeta(state.portfolio.workMeta)
+      setProcess(state.portfolio.process)
       setAbout({ ...state.portfolio.about, paragraphs: normalizedParagraphs })
       setServices(state.portfolio.services)
       setStack(state.portfolio.stack)
       setFooter(state.portfolio.footer)
+      setCustomSections(state.portfolio.customSections)
       setProjects(state.portfolio.projects)
       setIsSiteContentEmpty(state.isSiteContentEmpty)
     } catch (err) {
@@ -400,11 +418,12 @@ export default function AdminPage() {
         paragraphs: about.paragraphs.map((p) => p.trim()).filter(Boolean),
       }
       await Promise.all([
+        upsertSiteContentSection('site_meta', siteMeta),
         upsertSiteContentSection('hero', hero),
         upsertSiteContentSection('about', cleanedAbout),
       ])
       setIsSiteContentEmpty(false)
-      showToast('success', 'Hero & About changes saved.')
+      showToast('success', 'Branding, Hero & About saved.')
     } catch (err) {
       showToast('error', err instanceof Error ? err.message : 'Failed to save Hero & About.')
     } finally {
@@ -443,6 +462,11 @@ export default function AdminPage() {
         .split(',')
         .map((item) => item.trim())
         .filter(Boolean)
+      const tags = projectDraft.tagsInput
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean)
+      const resolvedTags = tags.length > 0 ? tags : ['Web']
 
       const payload = toProjectPayload(
         {
@@ -450,8 +474,8 @@ export default function AdminPage() {
           badge: projectDraft.tag,
           badgeTone: /live|saas|featured/i.test(projectDraft.tag) ? 'brand' : 'neutral',
           role: projectDraft.role,
-          category: projectDraft.category,
-          tags: [projectDraft.category],
+          category: resolvedTags[0],
+          tags: resolvedTags,
           problem: projectDraft.problem,
           solution: projectDraft.solution,
           impact: projectDraft.impact,
@@ -523,6 +547,105 @@ export default function AdminPage() {
       loadAdminData()
     } finally {
       setReordering(false)
+    }
+  }
+
+  const handleSaveWorkMeta = async (e: FormEvent) => {
+    e.preventDefault()
+    setSavingWorkMeta(true)
+    try {
+      await upsertSiteContentSection('work', workMeta)
+      setIsSiteContentEmpty(false)
+      showToast('success', 'Work section heading saved.')
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Failed to save work heading.')
+    } finally {
+      setSavingWorkMeta(false)
+    }
+  }
+
+  const handleSaveProcess = async (e: FormEvent) => {
+    e.preventDefault()
+    setSavingProcess(true)
+    try {
+      await upsertSiteContentSection('process', process)
+      setIsSiteContentEmpty(false)
+      showToast('success', 'Process section saved.')
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Failed to save process section.')
+    } finally {
+      setSavingProcess(false)
+    }
+  }
+
+  const handleSaveCustomSections = async (e: FormEvent) => {
+    e.preventDefault()
+    setSavingCustomSections(true)
+    try {
+      await upsertSiteContentSection('custom_sections', { sections: customSections })
+      setIsSiteContentEmpty(false)
+      showToast('success', 'Custom sections saved.')
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Failed to save custom sections.')
+    } finally {
+      setSavingCustomSections(false)
+    }
+  }
+
+  const handleExportBackup = () => {
+    const backup: PortfolioData = {
+      siteMeta,
+      hero,
+      workMeta,
+      process,
+      services,
+      stack,
+      about: { ...about, paragraphs: about.paragraphs.map((p) => p.trim()).filter(Boolean) },
+      footer,
+      customSections,
+      projects,
+    }
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `portfolio-backup-${new Date().toISOString().slice(0, 10)}.json`
+    a.click()
+    URL.revokeObjectURL(url)
+    showToast('success', 'Backup JSON downloaded.')
+  }
+
+  const handleImportBackup = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+
+    setImportingBackup(true)
+    try {
+      const text = await file.text()
+      const parsed = JSON.parse(text) as Partial<PortfolioData>
+      if (!parsed || typeof parsed !== 'object' || !parsed.hero || !parsed.footer) {
+        throw new Error('Invalid backup JSON format.')
+      }
+      const merged: PortfolioData = {
+        siteMeta: parsed.siteMeta ?? siteMeta,
+        hero: parsed.hero ?? hero,
+        workMeta: parsed.workMeta ?? workMeta,
+        process: parsed.process ?? process,
+        services: parsed.services ?? services,
+        stack: parsed.stack ?? stack,
+        about: parsed.about ?? about,
+        footer: parsed.footer ?? footer,
+        customSections: Array.isArray(parsed.customSections) ? parsed.customSections : customSections,
+        projects,
+      }
+      await importPortfolioBackup(merged)
+      await loadAdminData()
+      showToast('success', 'Site sections restored from backup JSON.')
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Failed to import backup JSON.')
+    } finally {
+      setImportingBackup(false)
     }
   }
 
@@ -815,13 +938,53 @@ export default function AdminPage() {
             <section className="rounded-3xl border border-line bg-white p-6 md:p-8">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-5">
                 <div>
-                  <p className="font-mono text-xs tracking-[0.1em] text-brand uppercase">Section 01</p>
-                  <h2 className="mt-1 text-2xl">Hero Section</h2>
+                  <p className="font-mono text-xs tracking-[0.1em] text-brand uppercase">Identity</p>
+                  <h2 className="mt-1 text-2xl">Site Branding &amp; Tab Title</h2>
                 </div>
                 <button type="submit" disabled={savingHeroAbout || uploadingHeadshot} className={primaryBtnClass}>
                   {savingHeroAbout ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
                   Save Hero &amp; About
                 </button>
+              </div>
+
+              <div className="mt-6 grid grid-cols-1 gap-5 md:grid-cols-[120px_220px_1fr]">
+                <div>
+                  <label className={labelClass}>Monogram</label>
+                  <input
+                    type="text"
+                    maxLength={3}
+                    value={siteMeta.monogram}
+                    onChange={(e) => setSiteMeta((prev) => ({ ...prev, monogram: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Brand Name</label>
+                  <input
+                    type="text"
+                    value={siteMeta.brandName}
+                    onChange={(e) => setSiteMeta((prev) => ({ ...prev, brandName: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Browser Tab Title</label>
+                  <input
+                    type="text"
+                    value={siteMeta.siteTitle}
+                    onChange={(e) => setSiteMeta((prev) => ({ ...prev, siteTitle: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+            </section>
+
+            <section className="rounded-3xl border border-line bg-white p-6 md:p-8">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-5">
+                <div>
+                  <p className="font-mono text-xs tracking-[0.1em] text-brand uppercase">Section 01</p>
+                  <h2 className="mt-1 text-2xl">Hero Section</h2>
+                </div>
               </div>
 
               <div className="mt-6 grid grid-cols-1 gap-5 md:grid-cols-2">
@@ -959,21 +1122,71 @@ export default function AdminPage() {
                     />
                   </div>
 
-                  {[0, 1, 2].map((idx) => (
-                    <div key={idx}>
-                      <label className={labelClass}>Bio Paragraph {idx + 1}</label>
-                      <textarea
-                        rows={3}
-                        value={about.paragraphs[idx] ?? ''}
-                        onChange={(e) => {
-                          const next = [...about.paragraphs]
-                          next[idx] = e.target.value
-                          setAbout((prev) => ({ ...prev, paragraphs: next }))
-                        }}
-                        className={inputClass}
-                      />
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className={labelClass}>Bio Paragraphs ({about.paragraphs.length})</span>
+                      <button
+                        type="button"
+                        onClick={() => setAbout((prev) => ({ ...prev, paragraphs: [...prev.paragraphs, ''] }))}
+                        className={secondaryBtnClass}
+                      >
+                        <Plus size={14} />
+                        Add Paragraph
+                      </button>
                     </div>
-                  ))}
+                    {about.paragraphs.map((paragraph, idx) => (
+                      <div key={idx} className="space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <label className={labelClass}>Paragraph {idx + 1}</label>
+                          {about.paragraphs.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setAbout((prev) => ({
+                                  ...prev,
+                                  paragraphs: prev.paragraphs.filter((_, i) => i !== idx),
+                                }))
+                              }
+                              className="font-mono text-[11px] text-muted transition-colors hover:text-red-600"
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </div>
+                        <textarea
+                          rows={3}
+                          value={paragraph}
+                          onChange={(e) => {
+                            const next = [...about.paragraphs]
+                            next[idx] = e.target.value
+                            setAbout((prev) => ({ ...prev, paragraphs: next }))
+                          }}
+                          className={inputClass}
+                        />
+                      </div>
+                    ))}
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div>
+                        <label className={labelClass}>Bio Bold Highlight (Optional)</label>
+                        <input
+                          type="text"
+                          value={about.bioHighlight}
+                          onChange={(e) => setAbout((prev) => ({ ...prev, bioHighlight: e.target.value }))}
+                          placeholder="e.g. TrueMargin Hub"
+                          className={inputClass}
+                        />
+                      </div>
+                      <div>
+                        <label className={labelClass}>Portrait Alt Text</label>
+                        <input
+                          type="text"
+                          value={about.headshotAlt}
+                          onChange={(e) => setAbout((prev) => ({ ...prev, headshotAlt: e.target.value }))}
+                          className={inputClass}
+                        />
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
                 <div>
@@ -1050,6 +1263,39 @@ export default function AdminPage() {
         {/* Tab 2: Projects (Full CRUD) */}
         {activeTab === 'Projects' && (
           <div className="mt-8 space-y-6">
+            <form onSubmit={handleSaveWorkMeta} className="rounded-3xl border border-line bg-white p-6 md:p-8">
+              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line pb-5">
+                <div>
+                  <p className="font-mono text-xs tracking-[0.1em] text-brand uppercase">Section Heading</p>
+                  <h2 className="mt-1 text-2xl">Selected Work Header</h2>
+                </div>
+                <button type="submit" disabled={savingWorkMeta} className={primaryBtnClass}>
+                  {savingWorkMeta ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
+                  Save Heading
+                </button>
+              </div>
+              <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className={labelClass}>Eyebrow</label>
+                  <input
+                    type="text"
+                    value={workMeta.eyebrow}
+                    onChange={(e) => setWorkMeta((prev) => ({ ...prev, eyebrow: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Section Title</label>
+                  <input
+                    type="text"
+                    value={workMeta.title}
+                    onChange={(e) => setWorkMeta((prev) => ({ ...prev, title: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+            </form>
+
             <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-line bg-white p-6 md:p-8">
               <div>
                 <p className="font-mono text-xs tracking-[0.1em] text-brand uppercase">Case Studies</p>
@@ -1100,24 +1346,48 @@ export default function AdminPage() {
                       />
                     </div>
 
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_110px]">
                       <div>
-                        <label className={labelClass}>Category</label>
-                        <select
-                          value={projectDraft.category}
+                        <label className={labelClass}>Categories / Filter Tabs</label>
+                        <input
+                          type="text"
+                          value={projectDraft.tagsInput}
                           onChange={(e) =>
-                            setProjectDraft((prev) =>
-                              prev ? { ...prev, category: e.target.value as ProjectCategory } : prev,
-                            )
+                            setProjectDraft((prev) => (prev ? { ...prev, tagsInput: e.target.value } : prev))
                           }
+                          placeholder="SaaS, Web, Automation"
                           className={inputClass}
-                        >
-                          {PROJECT_CATEGORIES.map((cat) => (
-                            <option key={cat} value={cat}>
-                              {cat}
-                            </option>
-                          ))}
-                        </select>
+                        />
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {PROJECT_CATEGORIES.map((cat) => {
+                            const currentTags = projectDraft.tagsInput
+                              .split(',')
+                              .map((s) => s.trim())
+                              .filter(Boolean)
+                            const active = currentTags.includes(cat)
+                            return (
+                              <button
+                                key={cat}
+                                type="button"
+                                onClick={() => {
+                                  const next = active
+                                    ? currentTags.filter((t) => t !== cat)
+                                    : [...currentTags, cat]
+                                  setProjectDraft((prev) =>
+                                    prev ? { ...prev, tagsInput: (next.length > 0 ? next : [cat]).join(', ') } : prev,
+                                  )
+                                }}
+                                className={`rounded-full border px-2.5 py-0.5 font-mono text-[10.5px] transition-colors ${
+                                  active
+                                    ? 'border-ink bg-ink text-white'
+                                    : 'border-line bg-paper text-body hover:border-ink/30'
+                                }`}
+                              >
+                                {cat}
+                              </button>
+                            )
+                          })}
+                        </div>
                       </div>
 
                       <div>
@@ -1544,6 +1814,172 @@ export default function AdminPage() {
                           className={inputClass}
                         />
                       </div>
+
+                      <div>
+                        <label className={labelClass}>Custom CTA Link (Optional)</label>
+                        <input
+                          type="url"
+                          value={item.ctaUrl ?? ''}
+                          onChange={(e) =>
+                            setServices((prev) => ({
+                              ...prev,
+                              items: prev.items.map((s, i) => (i === idx ? { ...s, ctaUrl: e.target.value } : s)),
+                            }))
+                          }
+                          placeholder="Uses global booking URL if empty"
+                          className={inputClass}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </form>
+
+            <form onSubmit={handleSaveProcess} className="rounded-3xl border border-line bg-white p-6 md:p-8">
+              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line pb-5">
+                <div>
+                  <p className="font-mono text-xs tracking-[0.1em] text-brand uppercase">Process</p>
+                  <h2 className="mt-1 text-2xl">Workflow Steps ("How I Work")</h2>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setProcess((prev) => ({
+                        ...prev,
+                        steps: [
+                          ...prev.steps,
+                          {
+                            n: String(prev.steps.length + 1).padStart(2, '0'),
+                            icon: 'Rocket',
+                            title: 'New Step',
+                            body: '',
+                          },
+                        ],
+                      }))
+                    }
+                    className={secondaryBtnClass}
+                  >
+                    <Plus size={15} />
+                    Add Step
+                  </button>
+                  <button type="submit" disabled={savingProcess} className={primaryBtnClass}>
+                    {savingProcess ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
+                    Save Process
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-3">
+                <div>
+                  <label className={labelClass}>Section Eyebrow</label>
+                  <input
+                    type="text"
+                    value={process.eyebrow}
+                    onChange={(e) => setProcess((prev) => ({ ...prev, eyebrow: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Section Title</label>
+                  <input
+                    type="text"
+                    value={process.title}
+                    onChange={(e) => setProcess((prev) => ({ ...prev, title: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Section Subtitle</label>
+                  <input
+                    type="text"
+                    value={process.subtitle}
+                    onChange={(e) => setProcess((prev) => ({ ...prev, subtitle: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+
+              <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-3">
+                {process.steps.map((step, idx) => (
+                  <div key={idx} className="space-y-3.5 rounded-2xl border border-line bg-paper p-5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] text-muted uppercase">Step {idx + 1}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setProcess((prev) => ({
+                            ...prev,
+                            steps: prev.steps.filter((_, i) => i !== idx),
+                          }))
+                        }
+                        aria-label="Remove step"
+                        className="flex h-8 w-8 items-center justify-center rounded-full border border-line bg-white text-muted hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-[80px_1fr] gap-2.5">
+                      <div>
+                        <label className={labelClass}>No.</label>
+                        <input
+                          type="text"
+                          value={step.n}
+                          onChange={(e) =>
+                            setProcess((prev) => ({
+                              ...prev,
+                              steps: prev.steps.map((st, i) => (i === idx ? { ...st, n: e.target.value } : st)),
+                            }))
+                          }
+                          className={inputClass}
+                        />
+                      </div>
+                      <div>
+                        <label className={labelClass}>Title</label>
+                        <input
+                          type="text"
+                          value={step.title}
+                          onChange={(e) =>
+                            setProcess((prev) => ({
+                              ...prev,
+                              steps: prev.steps.map((st, i) => (i === idx ? { ...st, title: e.target.value } : st)),
+                            }))
+                          }
+                          className={inputClass}
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className={labelClass}>Icon</label>
+                      <IconSelectorField
+                        value={step.icon}
+                        onChange={(nextIcon) =>
+                          setProcess((prev) => ({
+                            ...prev,
+                            steps: prev.steps.map((st, i) => (i === idx ? { ...st, icon: nextIcon } : st)),
+                          }))
+                        }
+                        onUploadError={(msg) => showToast('error', msg)}
+                        onUploadSuccess={(msg) => showToast('success', msg)}
+                      />
+                    </div>
+
+                    <div>
+                      <label className={labelClass}>Description</label>
+                      <textarea
+                        rows={3}
+                        value={step.body}
+                        onChange={(e) =>
+                          setProcess((prev) => ({
+                            ...prev,
+                            steps: prev.steps.map((st, i) => (i === idx ? { ...st, body: e.target.value } : st)),
+                          }))
+                        }
+                        className={inputClass}
+                      />
                     </div>
                   </div>
                 ))}
@@ -1728,6 +2164,307 @@ export default function AdminPage() {
                   </div>
                 ))}
               </div>
+            </form>
+
+            <form onSubmit={handleSaveCustomSections} className="rounded-3xl border border-line bg-white p-6 md:p-8">
+              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line pb-5">
+                <div>
+                  <p className="font-mono text-xs tracking-[0.1em] text-brand uppercase">Extensible Blocks</p>
+                  <h2 className="mt-1 text-2xl">Custom Sections ({customSections.length})</h2>
+                  <p className="mt-1 text-sm text-body">
+                    Add Testimonials, Stats/Results, FAQs, or custom cards anytime—rendered only when added.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCustomSections((prev) => [
+                        ...prev,
+                        {
+                          id: `section-${Date.now()}`,
+                          eyebrow: 'TESTIMONIALS',
+                          title: 'What Clients Say',
+                          subtitle: '',
+                          layout: 'cards',
+                          surface: 'white',
+                          items: [
+                            {
+                              id: `item-${Date.now()}`,
+                              title: 'Client Name',
+                              subtitle: 'Founder, Company',
+                              badge: 'Verified Client',
+                              body: 'Write client feedback, metric, or FAQ answer here.',
+                              url: '',
+                            },
+                          ],
+                        },
+                      ])
+                    }
+                    className={secondaryBtnClass}
+                  >
+                    <Plus size={15} />
+                    Add Custom Section
+                  </button>
+                  <button type="submit" disabled={savingCustomSections} className={primaryBtnClass}>
+                    {savingCustomSections ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
+                    Save Custom Sections
+                  </button>
+                </div>
+              </div>
+
+              {customSections.length === 0 ? (
+                <div className="mt-6 rounded-2xl border border-dashed border-line bg-paper p-8 text-center">
+                  <p className="font-display text-base text-ink">No custom sections added yet</p>
+                  <p className="mt-1 text-sm text-muted">
+                    Click "Add Custom Section" whenever you want to expand your portfolio with Testimonials, Stats, or FAQs.
+                  </p>
+                </div>
+              ) : (
+                <div className="mt-6 space-y-6">
+                  {customSections.map((section, sIdx) => (
+                    <div key={section.id} className="space-y-4 rounded-2xl border border-line bg-paper p-5">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <span className="font-mono text-xs text-brand uppercase">Custom Section {sIdx + 1}</span>
+                        <button
+                          type="button"
+                          onClick={() => setCustomSections((prev) => prev.filter((_, i) => i !== sIdx))}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-xs font-medium text-muted hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+                        >
+                          <Trash2 size={13} />
+                          Remove Section
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                        <div>
+                          <label className={labelClass}>Eyebrow</label>
+                          <input
+                            type="text"
+                            value={section.eyebrow}
+                            onChange={(e) =>
+                              setCustomSections((prev) =>
+                                prev.map((sec, i) => (i === sIdx ? { ...sec, eyebrow: e.target.value } : sec)),
+                              )
+                            }
+                            className={inputClass}
+                          />
+                        </div>
+                        <div>
+                          <label className={labelClass}>Title</label>
+                          <input
+                            type="text"
+                            value={section.title}
+                            onChange={(e) =>
+                              setCustomSections((prev) =>
+                                prev.map((sec, i) => (i === sIdx ? { ...sec, title: e.target.value } : sec)),
+                              )
+                            }
+                            className={inputClass}
+                          />
+                        </div>
+                        <div>
+                          <label className={labelClass}>Layout</label>
+                          <select
+                            value={section.layout}
+                            onChange={(e) =>
+                              setCustomSections((prev) =>
+                                prev.map((sec, i) =>
+                                  i === sIdx ? { ...sec, layout: e.target.value as CustomSectionLayout } : sec,
+                                ),
+                              )
+                            }
+                            className={inputClass}
+                          >
+                            <option value="cards">3-Column Cards / Testimonials</option>
+                            <option value="stats">Big Numbers / Stats</option>
+                            <option value="faq">FAQ / Q&amp;A List</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className={labelClass}>Background</label>
+                          <select
+                            value={section.surface}
+                            onChange={(e) =>
+                              setCustomSections((prev) =>
+                                prev.map((sec, i) =>
+                                  i === sIdx ? { ...sec, surface: e.target.value as 'paper' | 'white' } : sec,
+                                ),
+                              )
+                            }
+                            className={inputClass}
+                          >
+                            <option value="white">White</option>
+                            <option value="paper">Warm Paper</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className={labelClass}>Subtitle (Optional)</label>
+                        <input
+                          type="text"
+                          value={section.subtitle}
+                          onChange={(e) =>
+                            setCustomSections((prev) =>
+                              prev.map((sec, i) => (i === sIdx ? { ...sec, subtitle: e.target.value } : sec)),
+                            )
+                          }
+                          className={inputClass}
+                        />
+                      </div>
+
+                      <div className="space-y-3 pt-2">
+                        <div className="flex items-center justify-between">
+                          <span className={labelClass}>Items ({section.items.length})</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCustomSections((prev) =>
+                                prev.map((sec, i) =>
+                                  i === sIdx
+                                    ? {
+                                        ...sec,
+                                        items: [
+                                          ...sec.items,
+                                          { id: `item-${Date.now()}`, title: 'New Item', body: '', badge: '', subtitle: '', url: '' },
+                                        ],
+                                      }
+                                    : sec,
+                                ),
+                              )
+                            }
+                            className={secondaryBtnClass}
+                          >
+                            <Plus size={14} />
+                            Add Item
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                          {section.items.map((item, iIdx) => (
+                            <div key={item.id || iIdx} className="space-y-2.5 rounded-xl border border-line bg-white p-4">
+                              <div className="flex items-center justify-between">
+                                <span className="font-mono text-[10.5px] text-muted uppercase">Item {iIdx + 1}</span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setCustomSections((prev) =>
+                                      prev.map((sec, i) =>
+                                        i === sIdx ? { ...sec, items: sec.items.filter((_, j) => j !== iIdx) } : sec,
+                                      ),
+                                    )
+                                  }
+                                  className="text-muted hover:text-red-600"
+                                  aria-label="Delete item"
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </div>
+                              <div className="grid grid-cols-2 gap-2.5">
+                                <input
+                                  type="text"
+                                  value={item.title}
+                                  onChange={(e) =>
+                                    setCustomSections((prev) =>
+                                      prev.map((sec, i) =>
+                                        i === sIdx
+                                          ? {
+                                              ...sec,
+                                              items: sec.items.map((it, j) => (j === iIdx ? { ...it, title: e.target.value } : it)),
+                                            }
+                                          : sec,
+                                      ),
+                                    )
+                                  }
+                                  placeholder="Title / Question / Name"
+                                  className={inputClass}
+                                />
+                                <input
+                                  type="text"
+                                  value={item.badge ?? ''}
+                                  onChange={(e) =>
+                                    setCustomSections((prev) =>
+                                      prev.map((sec, i) =>
+                                        i === sIdx
+                                          ? {
+                                              ...sec,
+                                              items: sec.items.map((it, j) => (j === iIdx ? { ...it, badge: e.target.value } : it)),
+                                            }
+                                          : sec,
+                                      ),
+                                    )
+                                  }
+                                  placeholder="Badge / Stat (e.g. 40+)"
+                                  className={inputClass}
+                                />
+                              </div>
+                              <textarea
+                                rows={2}
+                                value={item.body}
+                                onChange={(e) =>
+                                  setCustomSections((prev) =>
+                                    prev.map((sec, i) =>
+                                      i === sIdx
+                                        ? {
+                                            ...sec,
+                                            items: sec.items.map((it, j) => (j === iIdx ? { ...it, body: e.target.value } : it)),
+                                          }
+                                        : sec,
+                                    ),
+                                  )
+                                }
+                                placeholder="Description / Quote / Answer"
+                                className={inputClass}
+                              />
+                              <div className="grid grid-cols-2 gap-2.5">
+                                <input
+                                  type="text"
+                                  value={item.subtitle ?? ''}
+                                  onChange={(e) =>
+                                    setCustomSections((prev) =>
+                                      prev.map((sec, i) =>
+                                        i === sIdx
+                                          ? {
+                                              ...sec,
+                                              items: sec.items.map((it, j) =>
+                                                j === iIdx ? { ...it, subtitle: e.target.value } : it,
+                                              ),
+                                            }
+                                          : sec,
+                                      ),
+                                    )
+                                  }
+                                  placeholder="Subtitle / Role (optional)"
+                                  className={inputClass}
+                                />
+                                <input
+                                  type="url"
+                                  value={item.url ?? ''}
+                                  onChange={(e) =>
+                                    setCustomSections((prev) =>
+                                      prev.map((sec, i) =>
+                                        i === sIdx
+                                          ? {
+                                              ...sec,
+                                              items: sec.items.map((it, j) => (j === iIdx ? { ...it, url: e.target.value } : it)),
+                                            }
+                                          : sec,
+                                      ),
+                                    )
+                                  }
+                                  placeholder="Link URL (optional)"
+                                  className={inputClass}
+                                />
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </form>
           </div>
         )}
@@ -1977,6 +2714,35 @@ export default function AdminPage() {
                   {savingFooter ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
                   Save Footer &amp; Contact
                 </button>
+              </div>
+            </section>
+
+            <section className="rounded-3xl border border-line bg-white p-6 md:p-8">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <p className="font-mono text-xs tracking-[0.1em] text-brand uppercase">Portability</p>
+                  <h2 className="mt-1 text-2xl">Backup &amp; Restore (JSON)</h2>
+                  <p className="mt-1 text-sm text-body">
+                    Download a full snapshot of your portfolio content anytime or restore sections from a backup file.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2.5">
+                  <button type="button" onClick={handleExportBackup} className={secondaryBtnClass}>
+                    <Download size={15} />
+                    Export JSON Backup
+                  </button>
+                  <label className={`${secondaryBtnClass} cursor-pointer`}>
+                    {importingBackup ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />}
+                    {importingBackup ? 'Restoring...' : 'Import JSON Backup'}
+                    <input
+                      type="file"
+                      accept="application/json,.json"
+                      disabled={importingBackup}
+                      onChange={handleImportBackup}
+                      className="sr-only"
+                    />
+                  </label>
+                </div>
               </div>
             </section>
           </form>

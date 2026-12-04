@@ -1,5 +1,11 @@
 import { supabase } from './supabase'
 
+export type SiteMetaContent = {
+  brandName: string
+  monogram: string
+  siteTitle: string
+}
+
 export type HeroContent = {
   eyebrow: string
   headline: string
@@ -12,11 +18,31 @@ export type HeroContent = {
   bookingUrl: string
 }
 
+export type WorkMetaContent = {
+  eyebrow: string
+  title: string
+}
+
+export type ProcessStep = {
+  n: string
+  icon: string
+  title: string
+  body: string
+}
+
+export type ProcessContent = {
+  eyebrow: string
+  title: string
+  subtitle: string
+  steps: ProcessStep[]
+}
+
 export type ServiceItem = {
   icon: string
   title: string
   body: string
   tag: string
+  ctaUrl?: string
 }
 
 export type ServicesContent = {
@@ -46,6 +72,7 @@ export type AboutContent = {
   eyebrow: string
   title: string
   paragraphs: string[]
+  bioHighlight: string
   headshotUrl: string
   headshotAlt: string
   caption: string
@@ -76,6 +103,27 @@ export type FooterContent = {
   copyright: string
 }
 
+export type CustomSectionLayout = 'cards' | 'stats' | 'faq'
+
+export type CustomSectionItem = {
+  id: string
+  title: string
+  subtitle?: string
+  body: string
+  badge?: string
+  url?: string
+}
+
+export type CustomSection = {
+  id: string
+  eyebrow: string
+  title: string
+  subtitle: string
+  layout: CustomSectionLayout
+  surface: 'paper' | 'white'
+  items: CustomSectionItem[]
+}
+
 export type ProjectCategory = 'SaaS' | 'Web' | 'Automation'
 
 export type ProjectItem = {
@@ -100,12 +148,22 @@ export type ProjectItem = {
 }
 
 export type PortfolioData = {
+  siteMeta: SiteMetaContent
   hero: HeroContent
+  workMeta: WorkMetaContent
+  process: ProcessContent
   services: ServicesContent
   stack: StackContent
   about: AboutContent
   footer: FooterContent
+  customSections: CustomSection[]
   projects: ProjectItem[]
+}
+
+export const DEFAULT_SITE_META: SiteMetaContent = {
+  brandName: 'Sabbir.',
+  monogram: 'S',
+  siteTitle: 'Md Sabbir Hossan — Full-Stack Web & AI Automation Builder',
 }
 
 export const DEFAULT_HERO: HeroContent = {
@@ -119,6 +177,37 @@ export const DEFAULT_HERO: HeroContent = {
   secondaryCtaUrl: '#work',
   locationText: 'Based in Dhaka · Working with founders & businesses worldwide',
   bookingUrl: 'https://cal.com/your-username/15min',
+}
+
+export const DEFAULT_WORK_META: WorkMetaContent = {
+  eyebrow: 'Case studies',
+  title: 'Selected Work',
+}
+
+export const DEFAULT_PROCESS: ProcessContent = {
+  eyebrow: 'Process',
+  title: 'How I Work',
+  subtitle: 'A clear process from business bottleneck to live system.',
+  steps: [
+    {
+      n: '01',
+      icon: 'BrainCircuit',
+      title: 'Audit the Bottleneck',
+      body: 'Identify where your team loses time, leads, or margin before writing a single line of code.',
+    },
+    {
+      n: '02',
+      icon: 'Layers',
+      title: 'Architect Clearly',
+      body: 'Turn messy manual workflows into simple, reliable web apps and clean automations.',
+    },
+    {
+      n: '03',
+      icon: 'TrendingUp',
+      title: 'Ship & Refine',
+      body: 'Deliver fast, validate in real operations, and polish until the system runs smoothly.',
+    },
+  ],
 }
 
 export const DEFAULT_SERVICES: ServicesContent = {
@@ -190,6 +279,7 @@ export const DEFAULT_ABOUT: AboutContent = {
     'I come from a business and accounting background, not just a coding one. Before writing a line of code, I look at where your team is losing time, leads, or margin—and build the simplest system to fix it.',
     'Recently, I built and shipped TrueMargin Hub (a live profit-tracking SaaS for e-commerce stores) and delivered a fully integrated website for a client agency. When we work together, you deal directly with the person building the product and wiring the automations—fast turnaround, clean execution, no middlemen.',
   ],
+  bioHighlight: 'TrueMargin Hub',
   headshotUrl: '',
   headshotAlt: 'Portrait of Md Sabbir Hossan',
   caption: 'Md Sabbir Hossan · Dhaka, BD',
@@ -266,11 +356,15 @@ export const DEFAULT_PROJECTS: ProjectItem[] = [
 ]
 
 export const DEFAULT_PORTFOLIO_DATA: PortfolioData = {
+  siteMeta: DEFAULT_SITE_META,
   hero: DEFAULT_HERO,
+  workMeta: DEFAULT_WORK_META,
+  process: DEFAULT_PROCESS,
   services: DEFAULT_SERVICES,
   stack: DEFAULT_STACK,
   about: DEFAULT_ABOUT,
   footer: DEFAULT_FOOTER,
+  customSections: [],
   projects: DEFAULT_PROJECTS,
 }
 
@@ -325,6 +419,16 @@ function pickStringArray(value: unknown, fallback: string[]): string[] {
   return fallback
 }
 
+function normalizeSiteMeta(raw: unknown): SiteMetaContent {
+  const data = asRecord(raw)
+  if (!data) return DEFAULT_SITE_META
+  return {
+    brandName: pickString(data, ['brandName', 'brand_name'], DEFAULT_SITE_META.brandName),
+    monogram: pickString(data, ['monogram', 'logoLetter', 'logo_letter'], DEFAULT_SITE_META.monogram),
+    siteTitle: pickString(data, ['siteTitle', 'site_title', 'pageTitle', 'page_title'], DEFAULT_SITE_META.siteTitle),
+  }
+}
+
 function normalizeHero(raw: unknown): HeroContent {
   const data = asRecord(raw)
   if (!data) return DEFAULT_HERO
@@ -366,6 +470,45 @@ function normalizeHero(raw: unknown): HeroContent {
   }
 }
 
+function normalizeWorkMeta(raw: unknown): WorkMetaContent {
+  const data = asRecord(raw)
+  if (!data) return DEFAULT_WORK_META
+  return {
+    eyebrow: pickString(data, ['eyebrow', 'kicker'], DEFAULT_WORK_META.eyebrow),
+    title: pickString(data, ['title', 'heading', 'headline'], DEFAULT_WORK_META.title),
+  }
+}
+
+function normalizeProcess(raw: unknown): ProcessContent {
+  const data = asRecord(raw)
+  if (!data) return DEFAULT_PROCESS
+
+  const rawSteps = Array.isArray(data.steps) ? data.steps : []
+  const steps: ProcessStep[] = rawSteps
+    .map((entry, idx) => {
+      const rec = asRecord(entry)
+      if (!rec) return null
+      const fallback = DEFAULT_PROCESS.steps[idx] ?? DEFAULT_PROCESS.steps[0]
+      const title = pickOptionalString(rec, ['title', 'heading', 'name'])
+      const body = pickOptionalString(rec, ['body', 'description', 'summary'])
+      if (!title && !body) return null
+      return {
+        n: pickString(rec, ['n', 'number', 'step'], String(idx + 1).padStart(2, '0')),
+        icon: pickString(rec, ['icon', 'iconName', 'icon_name'], fallback.icon),
+        title: title || fallback.title,
+        body: body || fallback.body,
+      }
+    })
+    .filter((s): s is ProcessStep => s !== null)
+
+  return {
+    eyebrow: pickString(data, ['eyebrow', 'kicker'], DEFAULT_PROCESS.eyebrow),
+    title: pickString(data, ['title', 'heading', 'headline'], DEFAULT_PROCESS.title),
+    subtitle: pickString(data, ['subtitle', 'subheadline', 'description'], DEFAULT_PROCESS.subtitle),
+    steps: steps.length > 0 ? steps : DEFAULT_PROCESS.steps,
+  }
+}
+
 function normalizeServiceItems(rawItems: unknown[]): ServiceItem[] {
   return rawItems
     .map((entry, idx) => {
@@ -375,11 +518,13 @@ function normalizeServiceItems(rawItems: unknown[]): ServiceItem[] {
       const title = pickOptionalString(rec, ['title', 'name', 'heading'])
       const body = pickOptionalString(rec, ['body', 'description', 'summary'])
       if (!title && !body) return null
+      const ctaUrl = pickOptionalString(rec, ['ctaUrl', 'cta_url', 'url'], '')
       return {
         icon: pickString(rec, ['icon', 'iconName', 'icon_name'], fallback.icon),
         title: title || fallback.title,
         body: body || fallback.body,
         tag: pickString(rec, ['tag', 'badge', 'label', 'pricingType', 'pricing_type'], fallback.tag),
+        ...(ctaUrl ? { ctaUrl } : {}),
       }
     })
     .filter((item): item is ServiceItem => item !== null)
@@ -483,6 +628,7 @@ function normalizeAbout(raw: unknown): AboutContent {
     eyebrow: pickString(data, ['eyebrow', 'kicker'], DEFAULT_ABOUT.eyebrow),
     title: pickString(data, ['title', 'headline', 'heading'], DEFAULT_ABOUT.title),
     paragraphs,
+    bioHighlight: pickOptionalString(data, ['bioHighlight', 'bio_highlight', 'highlight'], DEFAULT_ABOUT.bioHighlight),
     headshotUrl: pickOptionalString(
       data,
       ['headshotUrl', 'headshot_url', 'imageUrl', 'image_url', 'avatarUrl', 'avatar_url'],
@@ -586,6 +732,55 @@ function normalizeFooter(raw: unknown): FooterContent {
   }
 }
 
+function normalizeCustomSections(raw: unknown): CustomSection[] {
+  const list = Array.isArray(raw) ? raw : asRecord(raw)?.sections
+  if (!Array.isArray(list)) return []
+
+  return list
+    .map((entry, idx) => {
+      const rec = asRecord(entry)
+      if (!rec) return null
+      const title = pickOptionalString(rec, ['title', 'heading'])
+      if (!title) return null
+      const layoutRaw = pickOptionalString(rec, ['layout'], 'cards').toLowerCase()
+      const layout: CustomSectionLayout = layoutRaw === 'stats' || layoutRaw === 'faq' ? layoutRaw : 'cards'
+      const surfaceRaw = pickOptionalString(rec, ['surface'], idx % 2 === 0 ? 'white' : 'paper').toLowerCase()
+      const surface: 'paper' | 'white' = surfaceRaw === 'paper' ? 'paper' : 'white'
+      const rawItems = Array.isArray(rec.items) ? rec.items : []
+      const items: CustomSectionItem[] = rawItems
+        .map((itemEntry, itemIdx) => {
+          const itemRec = asRecord(itemEntry)
+          if (!itemRec) return null
+          const itemTitle = pickOptionalString(itemRec, ['title', 'label', 'question'])
+          const body = pickOptionalString(itemRec, ['body', 'answer', 'description', 'quote'])
+          if (!itemTitle && !body) return null
+          const subtitle = pickOptionalString(itemRec, ['subtitle', 'role', 'meta'], '')
+          const badge = pickOptionalString(itemRec, ['badge', 'tag', 'value'], '')
+          const url = pickOptionalString(itemRec, ['url', 'href', 'link'], '')
+          return {
+            id: pickString(itemRec, ['id'], `item-${idx}-${itemIdx}`),
+            title: itemTitle,
+            body,
+            ...(subtitle ? { subtitle } : {}),
+            ...(badge ? { badge } : {}),
+            ...(url ? { url } : {}),
+          }
+        })
+        .filter((i): i is CustomSectionItem => i !== null)
+
+      return {
+        id: pickString(rec, ['id'], `custom-section-${idx}`),
+        eyebrow: pickOptionalString(rec, ['eyebrow', 'kicker'], 'CUSTOM'),
+        title,
+        subtitle: pickOptionalString(rec, ['subtitle', 'description'], ''),
+        layout,
+        surface,
+        items,
+      }
+    })
+    .filter((s): s is CustomSection => s !== null)
+}
+
 function normalizeProjectRow(row: UnknownRecord, idx: number): ProjectItem | null {
   if (row.is_published === false || row.is_active === false || row.visible === false) {
     return null
@@ -600,9 +795,15 @@ function normalizeProjectRow(row: UnknownRecord, idx: number): ProjectItem | nul
     explicitTone === 'brand' || (!explicitTone && /live|saas|featured/i.test(badge)) ? 'brand' : 'neutral'
 
   const categoryRaw = pickOptionalString(row, ['category'], '')
-  const rawTags = pickStringArray(row.tags ?? row.categories ?? categoryRaw, [categoryRaw || 'Web'])
-  const tags = categoryRaw && !rawTags.includes(categoryRaw) ? [categoryRaw, ...rawTags] : rawTags
-  const category = categoryRaw || tags[0] || 'Web'
+  const splitCategories = categoryRaw
+    ? categoryRaw
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : []
+  const rawTags = pickStringArray(row.tags ?? row.categories ?? splitCategories, splitCategories.length > 0 ? splitCategories : ['Web'])
+  const tags = Array.from(new Set([...splitCategories, ...rawTags])).filter(Boolean)
+  const category = splitCategories[0] || tags[0] || 'Web'
 
   const chips = pickStringArray(row.chips ?? row.tech_stack ?? row.stack ?? row.technologies, [])
   const liveUrl = pickOptionalString(row, ['live_url', 'liveUrl', 'url', 'website_url'])
@@ -639,15 +840,19 @@ export async function fetchPortfolioData(): Promise<PortfolioData> {
       supabase
         .from('site_content')
         .select('section_key, data')
-        .in('section_key', ['hero', 'services', 'stack', 'about', 'footer']),
+        .in('section_key', ['site_meta', 'hero', 'work', 'process', 'services', 'stack', 'about', 'footer', 'custom_sections']),
       supabase.from('projects').select('*').order('sort_order', { ascending: true }),
     ])
 
+    let siteMeta = DEFAULT_SITE_META
     let hero = DEFAULT_HERO
+    let workMeta = DEFAULT_WORK_META
+    let process = DEFAULT_PROCESS
     let services = DEFAULT_SERVICES
     let stack = DEFAULT_STACK
     let about = DEFAULT_ABOUT
     let footer = DEFAULT_FOOTER
+    let customSections: CustomSection[] = []
 
     if (!contentResult.error && Array.isArray(contentResult.data)) {
       const sectionMap = new Map<string, unknown>()
@@ -657,11 +862,15 @@ export async function fetchPortfolioData(): Promise<PortfolioData> {
         }
       }
 
+      if (sectionMap.has('site_meta')) siteMeta = normalizeSiteMeta(sectionMap.get('site_meta'))
       if (sectionMap.has('hero')) hero = normalizeHero(sectionMap.get('hero'))
+      if (sectionMap.has('work')) workMeta = normalizeWorkMeta(sectionMap.get('work'))
+      if (sectionMap.has('process')) process = normalizeProcess(sectionMap.get('process'))
       if (sectionMap.has('services')) services = normalizeServices(sectionMap.get('services'))
       if (sectionMap.has('stack')) stack = normalizeStack(sectionMap.get('stack'))
       if (sectionMap.has('about')) about = normalizeAbout(sectionMap.get('about'))
       if (sectionMap.has('footer')) footer = normalizeFooter(sectionMap.get('footer'))
+      if (sectionMap.has('custom_sections')) customSections = normalizeCustomSections(sectionMap.get('custom_sections'))
     } else if (contentResult.error) {
       console.warn('Supabase site_content fetch failed, using fallback content:', contentResult.error.message)
     }
@@ -702,7 +911,7 @@ export async function fetchPortfolioData(): Promise<PortfolioData> {
       console.warn('Supabase projects fetch failed, using fallback projects:', projectsResult.error.message)
     }
 
-    return { hero, services, stack, about, footer, projects }
+    return { siteMeta, hero, workMeta, process, services, stack, about, footer, customSections, projects }
   } catch (err) {
     console.warn('Failed to load portfolio data from Supabase, using fallback content:', err)
     return DEFAULT_PORTFOLIO_DATA
@@ -710,6 +919,17 @@ export async function fetchPortfolioData(): Promise<PortfolioData> {
 }
 
 /* -------------------------- admin helpers -------------------------- */
+
+export type SiteContentKey =
+  | 'site_meta'
+  | 'hero'
+  | 'work'
+  | 'process'
+  | 'services'
+  | 'stack'
+  | 'about'
+  | 'footer'
+  | 'custom_sections'
 
 export type AdminPortfolioState = {
   portfolio: PortfolioData
@@ -741,7 +961,7 @@ export async function fetchAdminPortfolioState(): Promise<AdminPortfolioState> {
   }
 }
 
-export async function upsertSiteContentSection(sectionKey: 'hero' | 'services' | 'stack' | 'about' | 'footer', data: unknown) {
+export async function upsertSiteContentSection(sectionKey: SiteContentKey, data: unknown) {
   if (!supabase) throw new Error('Supabase is not configured.')
   const { error } = await supabase.from('site_content').upsert({ section_key: sectionKey, data }, { onConflict: 'section_key' })
   if (error) throw new Error(error.message)
@@ -784,9 +1004,10 @@ export type ProjectPayload = {
 }
 
 export function toProjectPayload(project: Omit<ProjectItem, 'id'>, sortOrder?: number): ProjectPayload {
+  const categoryList = project.tags.length > 0 ? project.tags : [project.category || 'Web']
   return {
     title: project.title.trim(),
-    category: project.category.trim() || 'Web',
+    category: categoryList.join(', '),
     tag: project.badge.trim() || 'PROJECT',
     role: project.role.trim(),
     problem: project.problem.trim(),
@@ -838,11 +1059,15 @@ export async function seedInitialPortfolioData(): Promise<void> {
   if (!supabase) throw new Error('Supabase is not configured.')
 
   const siteContentRows = [
+    { section_key: 'site_meta', data: DEFAULT_SITE_META },
     { section_key: 'hero', data: DEFAULT_HERO },
+    { section_key: 'work', data: DEFAULT_WORK_META },
+    { section_key: 'process', data: DEFAULT_PROCESS },
     { section_key: 'services', data: DEFAULT_SERVICES },
     { section_key: 'stack', data: DEFAULT_STACK },
     { section_key: 'about', data: DEFAULT_ABOUT },
     { section_key: 'footer', data: DEFAULT_FOOTER },
+    { section_key: 'custom_sections', data: { sections: [] } },
   ]
 
   const { error: contentError } = await supabase
@@ -858,4 +1083,23 @@ export async function seedInitialPortfolioData(): Promise<void> {
     const { error: projectsError } = await supabase.from('projects').insert(projectPayloads)
     if (projectsError) throw new Error(projectsError.message)
   }
+}
+
+export async function importPortfolioBackup(data: PortfolioData): Promise<void> {
+  if (!supabase) throw new Error('Supabase is not configured.')
+
+  const siteContentRows = [
+    { section_key: 'site_meta', data: data.siteMeta },
+    { section_key: 'hero', data: data.hero },
+    { section_key: 'work', data: data.workMeta },
+    { section_key: 'process', data: data.process },
+    { section_key: 'services', data: data.services },
+    { section_key: 'stack', data: data.stack },
+    { section_key: 'about', data: data.about },
+    { section_key: 'footer', data: data.footer },
+    { section_key: 'custom_sections', data: { sections: data.customSections } },
+  ]
+
+  const { error } = await supabase.from('site_content').upsert(siteContentRows, { onConflict: 'section_key' })
+  if (error) throw new Error(error.message)
 }

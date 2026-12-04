@@ -3,17 +3,14 @@ import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import {
   ArrowUp,
   ArrowUpRight,
-  BrainCircuit,
   Calendar,
   Check,
   Copy,
   Globe,
-  Layers,
   Mail,
   Menu,
   MessageCircle,
   Play,
-  TrendingUp,
   User,
   X,
 } from 'lucide-react'
@@ -23,13 +20,17 @@ import {
   DEFAULT_PORTFOLIO_DATA,
   fetchPortfolioData,
   type AboutContent,
+  type CustomSection,
   type FooterContent,
   type HeroContent,
   type PortfolioData,
+  type ProcessContent,
   type ProjectItem,
   type ServicesContent,
+  type SiteMetaContent,
   type SocialLinkItem,
   type StackContent,
+  type WorkMetaContent,
 } from './lib/portfolio'
 
 const AdminPage = lazy(() => import('./components/AdminPage'))
@@ -140,15 +141,25 @@ const NAV_LINKS = [
   { label: 'About', id: 'about' },
 ]
 
-function Monogram() {
+function Monogram({ letter = 'S' }: { letter?: string }) {
   return (
     <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-ink font-display text-[17px] font-extrabold tracking-[-0.04em] text-white">
-      S
+      {letter}
     </span>
   )
 }
 
-function Navbar({ bookingUrl, ctaText, mobileCtaText }: { bookingUrl: string; ctaText: string; mobileCtaText: string }) {
+function Navbar({
+  siteMeta,
+  bookingUrl,
+  ctaText,
+  mobileCtaText,
+}: {
+  siteMeta: SiteMetaContent
+  bookingUrl: string
+  ctaText: string
+  mobileCtaText: string
+}) {
   const [open, setOpen] = useState(false)
   const [scrolled, setScrolled] = useState(false)
   const [active, setActive] = useState('')
@@ -181,9 +192,9 @@ function Navbar({ bookingUrl, ctaText, mobileCtaText }: { bookingUrl: string; ct
       }`}
     >
       <nav className={`${container} flex h-[80px] items-center justify-between lg:grid lg:grid-cols-[1fr_auto_1fr]`}>
-        <a href="#top" className="flex items-center gap-2.5" aria-label="Sabbir. home">
-          <Monogram />
-          <span className="font-display text-xl font-bold tracking-[-0.03em] text-ink">Sabbir.</span>
+        <a href="#top" className="flex items-center gap-2.5" aria-label={`${siteMeta.brandName} home`}>
+          <Monogram letter={siteMeta.monogram} />
+          <span className="font-display text-xl font-bold tracking-[-0.03em] text-ink">{siteMeta.brandName}</span>
         </a>
 
         <ul className="hidden items-center gap-1 rounded-full border border-line bg-white px-5 py-2.5 shadow-sm lg:flex">
@@ -643,7 +654,17 @@ function VideoModal({
   )
 }
 
-function Work({ projects, bookingUrl, bookingCtaText }: { projects: ProjectItem[]; bookingUrl: string; bookingCtaText: string }) {
+function Work({
+  workMeta,
+  projects,
+  bookingUrl,
+  bookingCtaText,
+}: {
+  workMeta: WorkMetaContent
+  projects: ProjectItem[]
+  bookingUrl: string
+  bookingCtaText: string
+}) {
   const [filter, setFilter] = useState<string>('All')
   const [playing, setPlaying] = useState<ProjectItem | null>(null)
 
@@ -657,7 +678,7 @@ function Work({ projects, bookingUrl, bookingCtaText }: { projects: ProjectItem[
   return (
     <section id="work" className="bg-paper py-24">
       <div className={container}>
-        <SectionHeading eyebrow="Case studies" title="Selected Work" />
+        <SectionHeading eyebrow={workMeta.eyebrow} title={workMeta.title} />
         <Reveal delay={0.05} className="mt-8 flex justify-center">
           <PillTabs tabs={filters} active={activeFilter} onChange={setFilter} layoutId="work-filter" />
         </Reveal>
@@ -728,40 +749,21 @@ function Stack({ stack }: { stack: StackContent }) {
 
 /* ----------------------------- process ----------------------------- */
 
-const STEPS = [
-  {
-    n: '01',
-    icon: BrainCircuit,
-    title: 'Audit the Bottleneck',
-    body: 'Identify where your team loses time, leads, or margin before writing a single line of code.',
-  },
-  {
-    n: '02',
-    icon: Layers,
-    title: 'Architect Clearly',
-    body: 'Turn messy manual workflows into simple, reliable web apps and clean automations.',
-  },
-  {
-    n: '03',
-    icon: TrendingUp,
-    title: 'Ship & Refine',
-    body: 'Deliver fast, validate in real operations, and polish until the system runs smoothly.',
-  },
-]
+const DEFAULT_PROCESS_FALLBACK_KEYS = ['braincircuit', 'layers', 'trendingup'] as const
 
-function Process() {
+function Process({ process }: { process: ProcessContent }) {
   return (
     <section id="process" className="bg-white py-24">
       <div className={container}>
-        <SectionHeading eyebrow="Process" title="How I Work" subtitle="A clear process from business bottleneck to live system." />
+        <SectionHeading eyebrow={process.eyebrow} title={process.title} subtitle={process.subtitle} />
         <div className="mt-12 grid grid-cols-1 gap-6 md:grid-cols-3">
-          {STEPS.map((s, i) => (
-            <Reveal key={s.n} delay={i * 0.08}>
+          {process.steps.map((s, i) => (
+            <Reveal key={`${s.n}-${i}`} delay={i * 0.08}>
               <article className="group flex h-full min-h-[280px] flex-col justify-between rounded-3xl border border-[#222926] bg-ink p-8 text-white transition-transform duration-300 hover:-translate-y-1 md:min-h-[320px]">
                 <div className="flex items-start justify-between">
                   <span className="font-mono text-sm text-brand">{s.n}</span>
                   <span className="flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white transition-colors group-hover:bg-brand">
-                    <s.icon size={20} strokeWidth={1.75} />
+                    {renderPortfolioIcon(s.icon, 20, DEFAULT_PROCESS_FALLBACK_KEYS[i % DEFAULT_PROCESS_FALLBACK_KEYS.length])}
                   </span>
                 </div>
                 <div>
@@ -801,7 +803,7 @@ function Services({ services, bookingUrl }: { services: ServicesContent; booking
                     <div className="mt-8 flex items-center justify-between">
                       <span className="rounded-full border border-line bg-white px-3.5 py-1.5 font-mono text-xs text-ink">{s.tag}</span>
                       <a
-                        href={bookingUrl}
+                        href={s.ctaUrl || bookingUrl}
                         target="_blank"
                         rel="noreferrer"
                         aria-label={`Discuss ${s.title}`}
@@ -833,7 +835,7 @@ function About({ about }: { about: AboutContent }) {
               <h2 className="mt-4 text-[28px] leading-[1.15] md:text-[32px]">{about.title}</h2>
               <div className="mt-6 space-y-5 text-base text-body">
                 {about.paragraphs.map((paragraph, idx) => (
-                  <p key={idx}>{renderWithHighlight(paragraph, 'TrueMargin Hub')}</p>
+                  <p key={idx}>{renderWithHighlight(paragraph, about.bioHighlight)}</p>
                 ))}
               </div>
             </div>
@@ -978,12 +980,93 @@ function BackToTop() {
   )
 }
 
+/* ------------------------- custom sections ------------------------- */
+
+function CustomSectionBlock({ section }: { section: CustomSection }) {
+  if (section.items.length === 0) return null
+  const isPaper = section.surface === 'paper'
+  const cardBg = isPaper ? 'bg-white' : 'bg-paper'
+
+  return (
+    <section className={`${isPaper ? 'bg-paper' : 'bg-white'} py-24`}>
+      <div className={container}>
+        <SectionHeading eyebrow={section.eyebrow} title={section.title} subtitle={section.subtitle || undefined} />
+
+        {section.layout === 'faq' ? (
+          <div className="mx-auto mt-12 max-w-[820px] space-y-4">
+            {section.items.map((item, i) => (
+              <Reveal key={item.id || i} delay={i * 0.05}>
+                <article className={`rounded-2xl border border-line ${cardBg} p-6`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-lg leading-snug">{item.title}</h3>
+                    {item.badge && (
+                      <span className="rounded-full bg-brand-tint px-2.5 py-0.5 font-mono text-[10.5px] text-brand-deep">
+                        {item.badge}
+                      </span>
+                    )}
+                  </div>
+                  {item.body && <p className="mt-2.5 text-[15px] text-body">{item.body}</p>}
+                </article>
+              </Reveal>
+            ))}
+          </div>
+        ) : section.layout === 'stats' ? (
+          <div className="mt-12 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {section.items.map((item, i) => (
+              <Reveal key={item.id || i} delay={i * 0.06}>
+                <article className={`flex h-full flex-col justify-between rounded-3xl border border-line ${cardBg} p-8`}>
+                  <div>
+                    {item.badge && <p className="font-display text-4xl font-extrabold tracking-[-0.03em] text-brand">{item.badge}</p>}
+                    <h3 className="mt-3 text-xl leading-tight">{item.title}</h3>
+                    {item.body && <p className="mt-2.5 text-[15px] text-body">{item.body}</p>}
+                  </div>
+                  {item.subtitle && <p className="mt-5 font-mono text-xs text-muted">{item.subtitle}</p>}
+                </article>
+              </Reveal>
+            ))}
+          </div>
+        ) : (
+          <div className="mt-12 grid grid-cols-1 gap-6 md:grid-cols-3">
+            {section.items.map((item, i) => (
+              <Reveal key={item.id || i} delay={i * 0.06}>
+                <article className={`flex h-full flex-col justify-between rounded-3xl border border-line ${cardBg} p-7`}>
+                  <div>
+                    {item.badge && (
+                      <span className="inline-block rounded-full bg-brand-tint px-2.5 py-1 font-mono text-[10.5px] tracking-[0.06em] text-brand-deep">
+                        {item.badge}
+                      </span>
+                    )}
+                    <h3 className="mt-4 text-xl leading-tight">{item.title}</h3>
+                    {item.subtitle && <p className="mt-1 font-mono text-xs text-muted">{item.subtitle}</p>}
+                    {item.body && <p className="mt-3 text-[15px] text-body">{item.body}</p>}
+                  </div>
+                  {item.url && (
+                    <a
+                      href={item.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="group mt-6 inline-flex items-center gap-1 text-sm font-medium text-ink transition-colors hover:text-brand"
+                    >
+                      Learn More
+                      <ArrowUpRight size={15} className="transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                    </a>
+                  )}
+                </article>
+              </Reveal>
+            ))}
+          </div>
+        )}
+      </div>
+    </section>
+  )
+}
+
 function PortfolioHome() {
   const [portfolio, setPortfolio] = useState<PortfolioData>(DEFAULT_PORTFOLIO_DATA)
 
   useEffect(() => {
-    document.title = 'Md Sabbir Hossan — Full-Stack Web & AI Automation Builder'
-  }, [])
+    document.title = portfolio.siteMeta.siteTitle
+  }, [portfolio.siteMeta.siteTitle])
 
   useEffect(() => {
     let active = true
@@ -999,14 +1082,27 @@ function PortfolioHome() {
 
   return (
     <>
-      <Navbar bookingUrl={bookingUrl} ctaText={portfolio.footer.navCtaText} mobileCtaText={portfolio.footer.bookingCtaText} />
+      <Navbar
+        siteMeta={portfolio.siteMeta}
+        bookingUrl={bookingUrl}
+        ctaText={portfolio.footer.navCtaText}
+        mobileCtaText={portfolio.footer.bookingCtaText}
+      />
       <main>
         <Hero hero={portfolio.hero} bookingUrl={bookingUrl} />
-        <Work projects={portfolio.projects} bookingUrl={bookingUrl} bookingCtaText={portfolio.footer.bookingCtaText} />
+        <Work
+          workMeta={portfolio.workMeta}
+          projects={portfolio.projects}
+          bookingUrl={bookingUrl}
+          bookingCtaText={portfolio.footer.bookingCtaText}
+        />
         <Stack stack={portfolio.stack} />
-        <Process />
+        <Process process={portfolio.process} />
         <Services services={portfolio.services} bookingUrl={bookingUrl} />
         <About about={portfolio.about} />
+        {portfolio.customSections.map((section) => (
+          <CustomSectionBlock key={section.id} section={section} />
+        ))}
         <Contact footer={portfolio.footer} />
       </main>
       <BackToTop />
