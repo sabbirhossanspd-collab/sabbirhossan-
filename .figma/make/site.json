@@ -1,7 +1,14 @@
 {
+  "title": "Md Sabbir Hossan — Full-Stack Web & AI Automation Builder",
   "description": "Explore Md Sabbir Hossan’s portfolio of custom web apps, business websites, and AI automation for founders and businesses seeking efficient, margin-saving systems.",
   "robots": {
-    "index": false
+    "index": true
+  },
+  "icons": {
+    "icon": "/favicon.png"
+  },
+  "openGraph": {
+    "image": "https://sabbirhossan.pages.dev/og-image.png"
   },
   "accessibility": {
     "addBypassLinks": false,
