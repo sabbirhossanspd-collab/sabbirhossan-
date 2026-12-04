@@ -40,6 +40,7 @@ import {
   fetchPublicReviewsForAdmin,
   importPortfolioBackup,
   persistProjectOrder,
+  seedDefaultProjects,
   seedInitialPortfolioData,
   setPublicReviewApproval,
   toProjectPayload,
@@ -379,7 +380,9 @@ export default function AdminPage() {
   const [activeTab, setActiveTab] = useState<AdminTab>('Hero & About')
   const [dataLoading, setDataLoading] = useState(false)
   const [isSiteContentEmpty, setIsSiteContentEmpty] = useState(false)
+  const [isProjectsEmpty, setIsProjectsEmpty] = useState(false)
   const [seeding, setSeeding] = useState(false)
+  const [loadingDefaultProjects, setLoadingDefaultProjects] = useState(false)
   const [toast, setToast] = useState<ToastState>(null)
 
   // Editable sections state
@@ -474,6 +477,7 @@ export default function AdminPage() {
       setCustomSections(state.portfolio.customSections)
       setProjects(state.portfolio.projects)
       setIsSiteContentEmpty(state.isSiteContentEmpty)
+      setIsProjectsEmpty(state.isProjectsEmpty)
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to load Supabase data.'
       showToast('error', message)
@@ -554,6 +558,19 @@ export default function AdminPage() {
       showToast('error', err instanceof Error ? err.message : 'Failed to seed initial data.')
     } finally {
       setSeeding(false)
+    }
+  }
+
+  const handleLoadDefaultProjects = async () => {
+    setLoadingDefaultProjects(true)
+    try {
+      await seedDefaultProjects()
+      await loadAdminData()
+      showToast('success', 'Default projects loaded into Supabase database.')
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Failed to load default projects.')
+    } finally {
+      setLoadingDefaultProjects(false)
     }
   }
 
@@ -705,6 +722,7 @@ export default function AdminPage() {
           : [...prev, mergedSaved]
         return nextList.sort((a, b) => a.sortOrder - b.sortOrder)
       })
+      setIsProjectsEmpty(false)
 
       setProjectDraft(null)
     } catch (err) {
@@ -720,6 +738,7 @@ export default function AdminPage() {
       await deleteProjectRow(id)
       const remaining = projects.filter((p) => p.id !== id).map((p, idx) => ({ ...p, sortOrder: idx + 1 }))
       setProjects(remaining)
+      setIsProjectsEmpty(remaining.length === 0)
       if (remaining.length > 0) {
         await persistProjectOrder(remaining)
       }
@@ -1792,14 +1811,27 @@ export default function AdminPage() {
                 <h2 className="mt-1 text-2xl">Projects ({projects.length})</h2>
                 <p className="mt-1 text-sm text-body">Ordered by sort order on your public portfolio.</p>
               </div>
-              <button
-                type="button"
-                onClick={() => setProjectDraft(emptyProjectDraft(projects.length + 1, workMeta))}
-                className={primaryBtnClass}
-              >
-                <Plus size={16} />
-                Add Project
-              </button>
+              <div className="flex flex-wrap items-center gap-2.5">
+                {(isProjectsEmpty || projects.length === 0) && (
+                  <button
+                    type="button"
+                    onClick={handleLoadDefaultProjects}
+                    disabled={loadingDefaultProjects}
+                    className={emeraldBtnClass}
+                  >
+                    {loadingDefaultProjects ? <Loader2 size={16} className="animate-spin" /> : <Database size={16} />}
+                    {loadingDefaultProjects ? 'Loading...' : 'Load Default Projects into Database'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setProjectDraft(emptyProjectDraft(projects.length + 1, workMeta))}
+                  className={primaryBtnClass}
+                >
+                  <Plus size={16} />
+                  Add Project
+                </button>
+              </div>
             </div>
 
             <AnimatePresence>
@@ -2104,7 +2136,28 @@ export default function AdminPage() {
             {projects.length === 0 ? (
               <div className="rounded-3xl border border-dashed border-line bg-white p-12 text-center">
                 <p className="font-display text-lg text-ink">No projects in Supabase yet</p>
-                <p className="mt-1 text-sm text-muted">Click "Add Project" above or use "Seed Initial Data" to get started.</p>
+                <p className="mt-1 text-sm text-muted">
+                  Load the 2 default starter projects into your database or click "Add Project" to create one from scratch.
+                </p>
+                <div className="mt-5 flex flex-wrap justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={handleLoadDefaultProjects}
+                    disabled={loadingDefaultProjects}
+                    className={emeraldBtnClass}
+                  >
+                    {loadingDefaultProjects ? <Loader2 size={16} className="animate-spin" /> : <Database size={16} />}
+                    {loadingDefaultProjects ? 'Loading...' : 'Load Default Projects into Database'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setProjectDraft(emptyProjectDraft(1, workMeta))}
+                    className={secondaryBtnClass}
+                  >
+                    <Plus size={16} />
+                    Add Project
+                  </button>
+                </div>
               </div>
             ) : (
               <div className="space-y-4">

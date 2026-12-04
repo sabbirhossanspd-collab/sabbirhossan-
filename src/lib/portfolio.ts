@@ -1123,6 +1123,8 @@ export async function fetchPortfolioData(): Promise<PortfolioData> {
       headshotUrl: resolvedHeadshotUrl,
     }
 
+    const hasSiteContent = !contentResult.error && Array.isArray(contentResult.data) && contentResult.data.length > 0
+
     let projects = DEFAULT_PROJECTS
     if (!projectsResult.error && Array.isArray(projectsResult.data)) {
       const normalized = projectsResult.data
@@ -1134,6 +1136,9 @@ export async function fetchPortfolioData(): Promise<PortfolioData> {
 
       if (normalized.length > 0) {
         projects = normalized
+      } else if (hasSiteContent) {
+        // When site_content already exists in DB, respect an intentionally empty projects table.
+        projects = []
       }
     } else if (projectsResult.error) {
       console.warn('Supabase projects fetch failed, using fallback projects:', projectsResult.error.message)
@@ -1296,6 +1301,68 @@ export async function persistProjectOrder(projects: ProjectItem[]): Promise<void
   )
 }
 
+export async function seedDefaultProjects(): Promise<ProjectItem[]> {
+  if (!supabase) throw new Error('Supabase is not configured.')
+
+  const { data: existingProjects, error: checkError } = await supabase.from('projects').select('*').order('sort_order', { ascending: true })
+  if (checkError) throw new Error(checkError.message)
+
+  if (existingProjects && existingProjects.length > 0) {
+    return existingProjects
+      .map((row, idx) => {
+        const rec = asRecord(row)
+        return rec ? normalizeProjectRow(rec, idx) : null
+      })
+      .filter((p): p is ProjectItem => p !== null)
+  }
+
+  const projectPayloads = DEFAULT_PROJECTS.map((p, index) => toProjectPayload(p, index + 1))
+  const { data: inserted, error: projectsError } = await supabase.from('projects').insert(projectPayloads).select('*')
+  if (projectsError) throw new Error(projectsError.message)
+
+  const normalized = (Array.isArray(inserted) ? inserted : [])
+    .map((row, idx) => {
+      const rec = asRecord(row)
+      return rec ? normalizeProjectRow(rec, idx) : null
+    })
+    .filter((p): p is ProjectItem => p !== null)
+
+  // Preserve the default Walkthrough labels, Emerald badge tone, and bold solution highlights in site_content.work
+  const { data: workRow } = await supabase.from('site_content').select('data').eq('section_key', 'work').maybeSingle()
+  const currentWork = normalizeWorkMeta(workRow?.data)
+  const overrides: Record<string, ProjectUiOverride> = { ...currentWork.projectOverrides }
+
+  normalized.forEach((proj, idx) => {
+    const def = DEFAULT_PROJECTS[idx]
+    if (def) {
+      overrides[proj.id] = {
+        videoLabel: def.videoLabel,
+        liveLabel: def.liveLabel,
+        badgeTone: def.badgeTone,
+        solutionHighlight: def.solutionHighlight,
+      }
+    }
+  })
+
+  await upsertSiteContentSection('work', {
+    ...currentWork,
+    projectOverrides: overrides,
+  })
+
+  return normalized.map((proj, idx) => {
+    const def = DEFAULT_PROJECTS[idx]
+    return def
+      ? {
+          ...proj,
+          videoLabel: def.videoLabel,
+          liveLabel: def.liveLabel,
+          badgeTone: def.badgeTone,
+          solutionHighlight: def.solutionHighlight,
+        }
+      : proj
+  })
+}
+
 export async function seedInitialPortfolioData(): Promise<void> {
   if (!supabase) throw new Error('Supabase is not configured.')
 
@@ -1318,14 +1385,7 @@ export async function seedInitialPortfolioData(): Promise<void> {
     .upsert(siteContentRows, { onConflict: 'section_key' })
   if (contentError) throw new Error(contentError.message)
 
-  const { data: existingProjects, error: checkError } = await supabase.from('projects').select('id').limit(1)
-  if (checkError) throw new Error(checkError.message)
-
-  if (!existingProjects || existingProjects.length === 0) {
-    const projectPayloads = DEFAULT_PROJECTS.map((p, index) => toProjectPayload(p, index + 1))
-    const { error: projectsError } = await supabase.from('projects').insert(projectPayloads)
-    if (projectsError) throw new Error(projectsError.message)
-  }
+  await seedDefaultProjects()
 }
 
 export async function importPortfolioBackup(data: PortfolioData): Promise<void> {
