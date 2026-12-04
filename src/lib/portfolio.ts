@@ -1540,19 +1540,41 @@ export async function deleteLeadRow(id: string): Promise<void> {
 
 /* ------------------------ analytics helpers ------------------------ */
 
+let resolvedAnalyticsLabelCol: 'target_name' | 'label' | null = null
+
 export function trackAnalyticsEvent(eventType: AnalyticsEventType, targetName: string): void {
   if (!supabase) return
-  try {
-    void supabase
-      .from('analytics_events')
-      .insert({
+  const client = supabase
+  const value = targetName.slice(0, 120)
+
+  const sendInsert = async () => {
+    const primaryCol = resolvedAnalyticsLabelCol ?? 'target_name'
+    const fallbackCol: 'target_name' | 'label' = primaryCol === 'target_name' ? 'label' : 'target_name'
+
+    const { error } = await client.from('analytics_events').insert({
+      event_type: eventType,
+      [primaryCol]: value,
+    })
+
+    if (!error) {
+      resolvedAnalyticsLabelCol = primaryCol
+      return
+    }
+
+    const msg = `${error.code ?? ''} ${error.message ?? ''}`
+    if (error.code === 'PGRST204' || msg.includes(primaryCol)) {
+      const { error: fallbackError } = await client.from('analytics_events').insert({
         event_type: eventType,
-        target_name: targetName.slice(0, 120),
+        [fallbackCol]: value,
       })
-      .then(
-        () => undefined,
-        () => undefined,
-      )
+      if (!fallbackError) {
+        resolvedAnalyticsLabelCol = fallbackCol
+      }
+    }
+  }
+
+  try {
+    void sendInsert().catch(() => undefined)
   } catch {
     // Fail silently if offline or analytics_events table is missing
   }
@@ -1571,7 +1593,7 @@ export async function fetchAnalyticsSummary(days = 30): Promise<AnalyticsSummary
   const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString()
   const { data, error } = await supabase
     .from('analytics_events')
-    .select('event_type, target_name')
+    .select('*')
     .gte('created_at', since)
     .order('created_at', { ascending: false })
     .limit(5000)
@@ -1588,7 +1610,7 @@ export async function fetchAnalyticsSummary(days = 30): Promise<AnalyticsSummary
   for (const row of data) {
     const rec = row as UnknownRecord
     const eventType = pickString(rec, ['event_type'], '') as AnalyticsEventType
-    const targetName = pickString(rec, ['target_name'], 'Unknown')
+    const targetName = pickString(rec, ['target_name', 'label', 'target', 'page'], 'Unknown')
 
     if (eventType === 'page_view') totalViews += 1
     else if (eventType === 'cta_click') ctaClicks += 1
