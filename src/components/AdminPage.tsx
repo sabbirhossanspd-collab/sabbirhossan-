@@ -6,15 +6,21 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpRight,
+  BarChart3,
   Check,
   Database,
   Download,
+  Eye,
   ImagePlus,
+  Inbox,
   Loader2,
   Lock,
   LogOut,
+  Mail,
+  MousePointerClick,
   Pencil,
   Plus,
+  RefreshCw,
   Save,
   Star,
   Trash2,
@@ -25,29 +31,37 @@ import {
 import {
   DEFAULT_PORTFOLIO_DATA,
   createProjectRow,
+  deleteLeadRow,
   deleteProjectRow,
   deletePublicReviewRow,
   fetchAdminPortfolioState,
+  fetchAnalyticsSummary,
+  fetchLeadsForAdmin,
   fetchPublicReviewsForAdmin,
   importPortfolioBackup,
   persistProjectOrder,
   seedInitialPortfolioData,
   setPublicReviewApproval,
   toProjectPayload,
+  updateLeadStatus,
   updateProjectRow,
   uploadPortfolioAsset,
   upsertSiteContentSection,
   type AboutContent,
+  type AnalyticsSummary,
   type CustomSection,
   type CustomSectionLayout,
   type FooterContent,
   type HeroContent,
+  type LeadItem,
+  type LeadStatus,
   type PortfolioData,
   type ProcessContent,
   type ProjectCategory,
   type ProjectItem,
   type ReviewItem,
   type ReviewsContent,
+  type SeoSettingsContent,
   type ServicesContent,
   type SiteMetaContent,
   type StackContent,
@@ -56,9 +70,76 @@ import {
 import { isCustomIconUrl, PORTFOLIO_ICON_OPTIONS, renderPortfolioIcon } from '../lib/icons'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 
-type AdminTab = 'Hero & About' | 'Projects' | 'Services & Stack' | 'Reviews' | 'Footer & Contact'
+type AdminTab =
+  | 'Hero & About'
+  | 'Projects'
+  | 'Services & Stack'
+  | 'Reviews'
+  | 'Leads Inbox'
+  | 'SEO & Settings'
+  | 'Footer & Contact'
 
-const ADMIN_TABS: readonly AdminTab[] = ['Hero & About', 'Projects', 'Services & Stack', 'Reviews', 'Footer & Contact']
+const ADMIN_TABS: readonly AdminTab[] = [
+  'Hero & About',
+  'Projects',
+  'Services & Stack',
+  'Reviews',
+  'Leads Inbox',
+  'SEO & Settings',
+  'Footer & Contact',
+]
+
+const LEADS_AND_ANALYTICS_SQL = `-- 1. Leads Inbox table
+create table if not exists public.leads (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  email text not null,
+  project_type text not null default 'Other',
+  message text not null,
+  status text not null default 'New' check (status in ('New', 'Replied', 'Archived')),
+  created_at timestamptz not null default now()
+);
+
+grant usage on schema public to anon, authenticated;
+grant insert on public.leads to anon;
+grant select, insert, update, delete on public.leads to authenticated;
+
+alter table public.leads enable row level security;
+
+drop policy if exists "Public submit leads" on public.leads;
+drop policy if exists "Authenticated manage leads" on public.leads;
+
+create policy "Public submit leads"
+  on public.leads for insert to anon, authenticated
+  with check (true);
+
+create policy "Authenticated manage leads"
+  on public.leads for all to authenticated
+  using (true) with check (true);
+
+-- 2. Lightweight Analytics Events table
+create table if not exists public.analytics_events (
+  id uuid primary key default gen_random_uuid(),
+  event_type text not null,
+  target_name text not null,
+  created_at timestamptz not null default now()
+);
+
+grant insert on public.analytics_events to anon;
+grant select, insert, delete on public.analytics_events to authenticated;
+
+alter table public.analytics_events enable row level security;
+
+drop policy if exists "Public log analytics" on public.analytics_events;
+drop policy if exists "Authenticated read analytics" on public.analytics_events;
+
+create policy "Public log analytics"
+  on public.analytics_events for insert to anon, authenticated
+  with check (true);
+
+create policy "Authenticated read analytics"
+  on public.analytics_events for select to authenticated
+  using (true);`
 
 const REVIEWS_TABLE_SQL = `create table if not exists public.reviews (
   id uuid primary key default gen_random_uuid(),
@@ -303,6 +384,7 @@ export default function AdminPage() {
 
   // Editable sections state
   const [siteMeta, setSiteMeta] = useState<SiteMetaContent>(DEFAULT_PORTFOLIO_DATA.siteMeta)
+  const [seoSettings, setSeoSettings] = useState<SeoSettingsContent>(DEFAULT_PORTFOLIO_DATA.seoSettings)
   const [hero, setHero] = useState<HeroContent>(DEFAULT_PORTFOLIO_DATA.hero)
   const [workMeta, setWorkMeta] = useState<WorkMetaContent>(DEFAULT_PORTFOLIO_DATA.workMeta)
   const [process, setProcess] = useState<ProcessContent>(DEFAULT_PORTFOLIO_DATA.process)
@@ -310,6 +392,16 @@ export default function AdminPage() {
   const [reviews, setReviews] = useState<ReviewsContent>(DEFAULT_PORTFOLIO_DATA.reviews)
   const [publicReviewsTableExists, setPublicReviewsTableExists] = useState(false)
   const [publicReviewRows, setPublicReviewRows] = useState<ReviewItem[]>([])
+  const [leadsTableExists, setLeadsTableExists] = useState(false)
+  const [leads, setLeads] = useState<LeadItem[]>([])
+  const [analytics, setAnalytics] = useState<AnalyticsSummary>({
+    tableExists: false,
+    totalViews: 0,
+    ctaClicks: 0,
+    projectClicks: 0,
+    topItems: [],
+  })
+  const [showTopBreakdown, setShowTopBreakdown] = useState(false)
   const [services, setServices] = useState<ServicesContent>(DEFAULT_PORTFOLIO_DATA.services)
   const [stack, setStack] = useState<StackContent>(DEFAULT_PORTFOLIO_DATA.stack)
   const [footer, setFooter] = useState<FooterContent>(DEFAULT_PORTFOLIO_DATA.footer)
@@ -319,6 +411,9 @@ export default function AdminPage() {
   // Saving / uploading indicators
   const [savingHeroAbout, setSavingHeroAbout] = useState(false)
   const [uploadingHeadshot, setUploadingHeadshot] = useState(false)
+  const [savingSeo, setSavingSeo] = useState(false)
+  const [uploadingFavicon, setUploadingFavicon] = useState(false)
+  const [uploadingOgImage, setUploadingOgImage] = useState(false)
   const [savingWorkMeta, setSavingWorkMeta] = useState(false)
   const [savingProcess, setSavingProcess] = useState(false)
   const [savingServices, setSavingServices] = useState(false)
@@ -348,14 +443,17 @@ export default function AdminPage() {
   const loadAdminData = useCallback(async () => {
     setDataLoading(true)
     try {
-      const [state, publicReviewsState] = await Promise.all([
+      const [state, publicReviewsState, leadsState, analyticsSummary] = await Promise.all([
         fetchAdminPortfolioState(),
         fetchPublicReviewsForAdmin(),
+        fetchLeadsForAdmin(),
+        fetchAnalyticsSummary(30),
       ])
       const normalizedParagraphs = [...state.portfolio.about.paragraphs]
       while (normalizedParagraphs.length < 3) normalizedParagraphs.push('')
 
       setSiteMeta(state.portfolio.siteMeta)
+      setSeoSettings(state.portfolio.seoSettings)
       setHero(state.portfolio.hero)
       setWorkMeta(state.portfolio.workMeta)
       setFilterTabsInput(state.portfolio.workMeta.filterTabs.join(', '))
@@ -367,6 +465,9 @@ export default function AdminPage() {
       })
       setPublicReviewsTableExists(publicReviewsState.tableExists)
       setPublicReviewRows(publicReviewsState.rows)
+      setLeadsTableExists(leadsState.tableExists)
+      setLeads(leadsState.rows)
+      setAnalytics(analyticsSummary)
       setServices(state.portfolio.services)
       setStack(state.portfolio.stack)
       setFooter(state.portfolio.footer)
@@ -751,9 +852,66 @@ export default function AdminPage() {
     }
   }
 
+  const handleSaveSeoSettings = async (e: FormEvent) => {
+    e.preventDefault()
+    setSavingSeo(true)
+    try {
+      await upsertSiteContentSection('seo_settings', seoSettings)
+      setIsSiteContentEmpty(false)
+      showToast('success', 'SEO & general site settings saved.')
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Failed to save SEO settings.')
+    } finally {
+      setSavingSeo(false)
+    }
+  }
+
+  const handleSeoAssetUpload = async (e: ChangeEvent<HTMLInputElement>, field: 'faviconUrl' | 'ogImageUrl') => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+
+    if (field === 'faviconUrl') setUploadingFavicon(true)
+    else setUploadingOgImage(true)
+    try {
+      const publicUrl = await uploadPortfolioAsset(file, 'seo')
+      const nextSettings: SeoSettingsContent = { ...seoSettings, [field]: publicUrl }
+      setSeoSettings(nextSettings)
+      await upsertSiteContentSection('seo_settings', nextSettings)
+      setIsSiteContentEmpty(false)
+      showToast('success', field === 'faviconUrl' ? 'Favicon uploaded and saved.' : 'OG share image uploaded and saved.')
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Asset upload failed.')
+    } finally {
+      setUploadingFavicon(false)
+      setUploadingOgImage(false)
+    }
+  }
+
+  const handleLeadStatusChange = async (id: string, nextStatus: LeadStatus) => {
+    try {
+      await updateLeadStatus(id, nextStatus)
+      setLeads((prev) => prev.map((lead) => (lead.id === id ? { ...lead, status: nextStatus } : lead)))
+      showToast('success', `Lead marked as ${nextStatus}.`)
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Failed to update lead status.')
+    }
+  }
+
+  const handleDeleteLead = async (id: string) => {
+    try {
+      await deleteLeadRow(id)
+      setLeads((prev) => prev.filter((lead) => lead.id !== id))
+      showToast('success', 'Lead deleted.')
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Failed to delete lead.')
+    }
+  }
+
   const handleExportBackup = () => {
     const backup: PortfolioData = {
       siteMeta,
+      seoSettings,
       hero,
       workMeta,
       process,
@@ -789,6 +947,7 @@ export default function AdminPage() {
       }
       const merged: PortfolioData = {
         siteMeta: parsed.siteMeta ?? siteMeta,
+        seoSettings: parsed.seoSettings ?? seoSettings,
         hero: parsed.hero ?? hero,
         workMeta: parsed.workMeta ?? workMeta,
         process: parsed.process ?? process,
@@ -1058,11 +1217,130 @@ export default function AdminPage() {
           )}
         </AnimatePresence>
 
-        {/* 4 Admin Tabs */}
+        {/* Overview & Click Stats Bar */}
+        {(() => {
+          const unreadLeadsCount = leads.filter((l) => l.status === 'New').length
+          const maxItemCount = Math.max(1, ...analytics.topItems.map((it) => it.count))
+          return (
+            <section className="mb-8 rounded-3xl border border-line bg-white p-5 md:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-brand-tint text-brand">
+                    <BarChart3 size={16} />
+                  </span>
+                  <div>
+                    <h2 className="text-base leading-tight">Overview &amp; Click Stats</h2>
+                    <p className="font-mono text-[11px] text-muted">Last 30 days</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowTopBreakdown((prev) => !prev)}
+                    className={secondaryBtnClass}
+                  >
+                    {showTopBreakdown ? 'Hide Breakdown' : 'Top Clicks'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={loadAdminData}
+                    disabled={dataLoading}
+                    aria-label="Refresh stats"
+                    className="flex h-9 w-9 items-center justify-center rounded-full border border-line bg-white text-ink transition-colors hover:bg-paper disabled:opacity-50"
+                  >
+                    <RefreshCw size={14} className={dataLoading ? 'animate-spin' : ''} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <div className="rounded-2xl border border-line bg-paper p-4">
+                  <div className="flex items-center justify-between text-muted">
+                    <span className="font-mono text-[11px] uppercase">Total Views</span>
+                    <Eye size={14} />
+                  </div>
+                  <p className="mt-2 font-display text-2xl font-bold tracking-[-0.03em] text-ink">{analytics.totalViews}</p>
+                </div>
+
+                <div className="rounded-2xl border border-line bg-paper p-4">
+                  <div className="flex items-center justify-between text-muted">
+                    <span className="font-mono text-[11px] uppercase">CTA Clicks</span>
+                    <MousePointerClick size={14} />
+                  </div>
+                  <p className="mt-2 font-display text-2xl font-bold tracking-[-0.03em] text-ink">{analytics.ctaClicks}</p>
+                </div>
+
+                <div className="rounded-2xl border border-line bg-paper p-4">
+                  <div className="flex items-center justify-between text-muted">
+                    <span className="font-mono text-[11px] uppercase">Project Clicks</span>
+                    <ArrowUpRight size={14} />
+                  </div>
+                  <p className="mt-2 font-display text-2xl font-bold tracking-[-0.03em] text-ink">{analytics.projectClicks}</p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('Leads Inbox')}
+                  className="rounded-2xl border border-line bg-paper p-4 text-left transition-colors hover:border-ink/20"
+                >
+                  <div className="flex items-center justify-between text-muted">
+                    <span className="font-mono text-[11px] uppercase">Unread Leads</span>
+                    <Inbox size={14} className={unreadLeadsCount > 0 ? 'text-brand' : ''} />
+                  </div>
+                  <p className="mt-2 font-display text-2xl font-bold tracking-[-0.03em] text-ink">
+                    {unreadLeadsCount}
+                    {unreadLeadsCount > 0 && (
+                      <span className="ml-2 rounded-full bg-brand-tint px-2 py-0.5 align-middle font-mono text-[10px] font-medium text-brand-deep">
+                        New
+                      </span>
+                    )}
+                  </p>
+                </button>
+              </div>
+
+              {showTopBreakdown && (
+                <div className="mt-4 border-t border-line pt-4">
+                  {!analytics.tableExists ? (
+                    <p className="text-xs text-muted">
+                      Analytics table is not created yet. Open the <strong>Leads Inbox</strong> tab to copy the setup SQL for{' '}
+                      <code className="rounded bg-paper px-1 py-0.5 font-mono text-[11px] text-ink">leads</code> &amp;{' '}
+                      <code className="rounded bg-paper px-1 py-0.5 font-mono text-[11px] text-ink">analytics_events</code>.
+                    </p>
+                  ) : analytics.topItems.length === 0 ? (
+                    <p className="text-xs text-muted">No button or project clicks logged in the last 30 days yet.</p>
+                  ) : (
+                    <div className="space-y-2.5">
+                      <p className="font-mono text-[11px] tracking-[0.06em] text-muted uppercase">
+                        Top Clicked Buttons &amp; Projects (30d)
+                      </p>
+                      {analytics.topItems.map((item) => (
+                        <div key={`${item.eventType}-${item.label}`} className="space-y-1">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-medium text-ink">{item.label}</span>
+                            <span className="font-mono text-muted">{item.count}</span>
+                          </div>
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-paper">
+                            <div
+                              className="h-full rounded-full bg-brand transition-all"
+                              style={{ width: `${Math.max(8, Math.round((item.count / maxItemCount) * 100))}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+          )
+        })()}
+
+        {/* Admin Tabs */}
         <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
           <div className="inline-flex max-w-full flex-wrap gap-1 rounded-full border border-line bg-white p-1 shadow-[0_1px_2px_rgba(17,22,20,0.04)]">
             {ADMIN_TABS.map((tab) => {
               const isActive = tab === activeTab
+              const unreadCount = tab === 'Leads Inbox' ? leads.filter((l) => l.status === 'New').length : 0
               return (
                 <button
                   key={tab}
@@ -1079,7 +1357,18 @@ export default function AdminPage() {
                       transition={{ type: 'spring', stiffness: 420, damping: 34 }}
                     />
                   )}
-                  <span className="relative">{tab}</span>
+                  <span className="relative inline-flex items-center gap-1.5">
+                    {tab}
+                    {unreadCount > 0 && (
+                      <span
+                        className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] leading-none ${
+                          isActive ? 'bg-brand text-white' : 'bg-brand-tint text-brand-deep'
+                        }`}
+                      >
+                        {unreadCount}
+                      </span>
+                    )}
+                  </span>
                 </button>
               )
             })}
@@ -3055,6 +3344,272 @@ export default function AdminPage() {
               )}
             </section>
           </div>
+        )}
+
+        {/* Tab: Leads Inbox */}
+        {activeTab === 'Leads Inbox' && (
+          <div className="mt-8 space-y-6">
+            <section className="rounded-3xl border border-line bg-white p-6 md:p-8">
+              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line pb-5">
+                <div>
+                  <p className="font-mono text-xs tracking-[0.1em] text-brand uppercase">Inquiries</p>
+                  <h2 className="mt-1 text-2xl">
+                    Leads Inbox ({leads.length})
+                  </h2>
+                  <p className="mt-1 text-sm text-body">
+                    Quick messages submitted from the Contact section, ordered newest first.
+                  </p>
+                </div>
+                <button type="button" onClick={loadAdminData} disabled={dataLoading} className={secondaryBtnClass}>
+                  <RefreshCw size={14} className={dataLoading ? 'animate-spin' : ''} />
+                  Refresh Inbox
+                </button>
+              </div>
+
+              {!leadsTableExists ? (
+                <div className="mt-6 space-y-3 rounded-2xl border border-brand/25 bg-brand-tint/60 p-5">
+                  <p className="text-sm font-medium text-ink">
+                    Run this SQL once in Supabase SQL Editor to enable the Leads Inbox &amp; Click Analytics tables:
+                  </p>
+                  <pre className="max-h-64 overflow-auto rounded-xl border border-line bg-white p-4 font-mono text-xs text-ink">
+                    {LEADS_AND_ANALYTICS_SQL}
+                  </pre>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(LEADS_AND_ANALYTICS_SQL)
+                      showToast('success', 'Leads & Analytics SQL copied!')
+                    }}
+                    className={secondaryBtnClass}
+                  >
+                    Copy Leads &amp; Analytics SQL
+                  </button>
+                </div>
+              ) : leads.length === 0 ? (
+                <div className="mt-6 rounded-2xl border border-dashed border-line bg-paper p-10 text-center">
+                  <p className="font-display text-lg text-ink">No messages yet</p>
+                  <p className="mt-1 text-sm text-muted">
+                    Submissions from the "Send a Quick Message" form will appear here.
+                  </p>
+                </div>
+              ) : (
+                <div className="mt-6 space-y-4">
+                  {leads.map((lead) => (
+                    <article
+                      key={lead.id}
+                      className={`rounded-2xl border p-5 transition-colors ${
+                        lead.status === 'New' ? 'border-brand/30 bg-brand-tint/30' : 'border-line bg-paper'
+                      }`}
+                    >
+                      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="text-lg leading-tight">{lead.name}</h3>
+                            <span className="rounded-full border border-line bg-white px-2.5 py-0.5 font-mono text-[10.5px] text-ink">
+                              {lead.projectType}
+                            </span>
+                            <span
+                              className={`rounded-full px-2.5 py-0.5 font-mono text-[10.5px] ${
+                                lead.status === 'New'
+                                  ? 'bg-brand text-white'
+                                  : lead.status === 'Replied'
+                                    ? 'bg-brand-tint text-brand-deep'
+                                    : 'border border-line bg-white text-muted'
+                              }`}
+                            >
+                              {lead.status}
+                            </span>
+                          </div>
+                          <p className="mt-1 font-mono text-xs text-muted">
+                            {lead.email} · {new Date(lead.createdAt).toLocaleString()}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <select
+                            value={lead.status}
+                            onChange={(e) => handleLeadStatusChange(lead.id, e.target.value as LeadStatus)}
+                            aria-label={`Status for ${lead.name}`}
+                            className="rounded-full border border-line bg-white px-3 py-1.5 text-xs font-medium text-ink focus:border-brand focus:outline-none"
+                          >
+                            <option value="New">New</option>
+                            <option value="Replied">Replied</option>
+                            <option value="Archived">Archived</option>
+                          </select>
+
+                          <a
+                            href={`mailto:${lead.email}?subject=${encodeURIComponent(`Re: ${lead.projectType} inquiry`)}`}
+                            onClick={() => {
+                              if (lead.status === 'New') handleLeadStatusChange(lead.id, 'Replied')
+                            }}
+                            className={secondaryBtnClass}
+                          >
+                            <Mail size={14} />
+                            Reply via Email
+                          </a>
+
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteLead(lead.id)}
+                            aria-label={`Delete message from ${lead.name}`}
+                            className="flex h-9 w-9 items-center justify-center rounded-full border border-line bg-white text-muted hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </div>
+
+                      <p className="mt-4 whitespace-pre-wrap rounded-xl border border-line bg-white p-4 text-sm text-body">
+                        {lead.message}
+                      </p>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {/* Tab: SEO & Settings */}
+        {activeTab === 'SEO & Settings' && (
+          <form onSubmit={handleSaveSeoSettings} className="mt-8 space-y-6">
+            <section className="rounded-3xl border border-line bg-white p-6 md:p-8">
+              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line pb-5">
+                <div>
+                  <p className="font-mono text-xs tracking-[0.1em] text-brand uppercase">SEO &amp; General</p>
+                  <h2 className="mt-1 text-2xl">Search Metadata, Availability &amp; Assets</h2>
+                </div>
+                <button
+                  type="submit"
+                  disabled={savingSeo || uploadingFavicon || uploadingOgImage}
+                  className={primaryBtnClass}
+                >
+                  {savingSeo ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
+                  Save SEO &amp; Settings
+                </button>
+              </div>
+
+              <div className="mt-6 space-y-5">
+                <div>
+                  <label className={labelClass}>Site Title (`document.title` &amp; `og:title`)</label>
+                  <input
+                    type="text"
+                    value={seoSettings.siteTitle}
+                    onChange={(e) => setSeoSettings((prev) => ({ ...prev, siteTitle: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
+
+                <div>
+                  <label className={labelClass}>Meta Description</label>
+                  <textarea
+                    rows={3}
+                    value={seoSettings.metaDescription}
+                    onChange={(e) => setSeoSettings((prev) => ({ ...prev, metaDescription: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 rounded-2xl border border-line bg-paper p-5 md:grid-cols-2">
+                  <label className="flex items-center justify-between gap-4 rounded-xl border border-line bg-white px-4 py-3 text-sm font-medium text-ink">
+                    <div>
+                      <span className="block">Available for new projects</span>
+                      <span className="font-mono text-[11px] font-normal text-muted">
+                        Controls the emerald live indicator in the Hero pill
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={seoSettings.availableForWork}
+                      onChange={(e) => setSeoSettings((prev) => ({ ...prev, availableForWork: e.target.checked }))}
+                      className="h-4 w-4 accent-brand"
+                    />
+                  </label>
+
+                  <div>
+                    <label className={labelClass}>Custom Hero Status Text (Optional)</label>
+                    <input
+                      type="text"
+                      value={seoSettings.availabilityText}
+                      onChange={(e) => setSeoSettings((prev) => ({ ...prev, availabilityText: e.target.value }))}
+                      placeholder="Leave empty to use Hero Eyebrow"
+                      className={inputClass}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+                  <div className="rounded-2xl border border-line bg-paper p-5">
+                    <label className={labelClass}>Favicon (`portfolio-assets`)</label>
+                    <div className="mt-2 flex items-center gap-4">
+                      <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-line bg-white">
+                        {seoSettings.faviconUrl ? (
+                          <img src={seoSettings.faviconUrl} alt="Favicon preview" className="h-10 w-10 object-contain" />
+                        ) : (
+                          <ImagePlus size={18} className="text-muted" />
+                        )}
+                      </div>
+                      <div className="flex-1 space-y-2">
+                        <label className={`${secondaryBtnClass} cursor-pointer`}>
+                          {uploadingFavicon ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
+                          {uploadingFavicon ? 'Uploading...' : 'Upload Favicon'}
+                          <input
+                            type="file"
+                            accept="image/png,image/x-icon,image/svg+xml,image/webp"
+                            disabled={uploadingFavicon}
+                            onChange={(e) => handleSeoAssetUpload(e, 'faviconUrl')}
+                            className="sr-only"
+                          />
+                        </label>
+                        <input
+                          type="text"
+                          value={seoSettings.faviconUrl}
+                          onChange={(e) => setSeoSettings((prev) => ({ ...prev, faviconUrl: e.target.value }))}
+                          placeholder="/favicon.png or https://..."
+                          className={inputClass}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl border border-line bg-paper p-5">
+                    <label className={labelClass}>Open Graph Share Image (`portfolio-assets`)</label>
+                    <div className="mt-2 flex flex-col gap-3 sm:flex-row sm:items-center">
+                      <div className="aspect-[1200/630] w-32 shrink-0 overflow-hidden rounded-xl border border-line bg-white">
+                        {seoSettings.ogImageUrl ? (
+                          <img src={seoSettings.ogImageUrl} alt="OG preview" className="h-full w-full object-cover" />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center text-muted">
+                            <ImagePlus size={18} />
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex-1 space-y-2">
+                        <label className={`${secondaryBtnClass} cursor-pointer`}>
+                          {uploadingOgImage ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
+                          {uploadingOgImage ? 'Uploading...' : 'Upload OG Image'}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            disabled={uploadingOgImage}
+                            onChange={(e) => handleSeoAssetUpload(e, 'ogImageUrl')}
+                            className="sr-only"
+                          />
+                        </label>
+                        <input
+                          type="text"
+                          value={seoSettings.ogImageUrl}
+                          onChange={(e) => setSeoSettings((prev) => ({ ...prev, ogImageUrl: e.target.value }))}
+                          placeholder="https://..."
+                          className={inputClass}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </form>
         )}
 
         {/* Tab 4: Footer & Contact Links */}

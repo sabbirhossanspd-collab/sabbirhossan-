@@ -13,6 +13,7 @@ import {
   MessageCircle,
   MessageSquarePlus,
   Play,
+  Send,
   Star,
   User,
   X,
@@ -22,7 +23,9 @@ import { renderPortfolioIcon } from './lib/icons'
 import {
   DEFAULT_PORTFOLIO_DATA,
   fetchPortfolioData,
+  submitLead,
   submitPublicReview,
+  trackAnalyticsEvent,
   type AboutContent,
   type CustomSection,
   type FooterContent,
@@ -31,6 +34,7 @@ import {
   type ProcessContent,
   type ProjectItem,
   type ReviewsContent,
+  type SeoSettingsContent,
   type ServicesContent,
   type SiteMetaContent,
   type SocialLinkItem,
@@ -223,6 +227,7 @@ function Navbar({
             href={bookingUrl}
             target="_blank"
             rel="noreferrer"
+            onClick={() => trackAnalyticsEvent('cta_click', 'Navbar: Book a Call')}
             className="group inline-flex items-center gap-1.5 rounded-full bg-ink px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand"
           >
             {ctaText}
@@ -269,6 +274,7 @@ function Navbar({
                 href={bookingUrl}
                 target="_blank"
                 rel="noreferrer"
+                onClick={() => trackAnalyticsEvent('cta_click', 'Mobile Menu: Book a Call')}
                 className="mt-5 flex items-center justify-center gap-2 rounded-full bg-ink px-6 py-3.5 text-sm font-medium text-white"
               >
                 <Calendar size={16} />
@@ -284,12 +290,13 @@ function Navbar({
 
 /* ------------------------------- hero ------------------------------ */
 
-function Hero({ hero, bookingUrl }: { hero: HeroContent; bookingUrl: string }) {
+function Hero({ hero, seoSettings, bookingUrl }: { hero: HeroContent; seoSettings: SeoSettingsContent; bookingUrl: string }) {
   const item = {
     hidden: { opacity: 0, y: 16 },
     show: { opacity: 1, y: 0, transition: { duration: 0.6, ease: [0.22, 1, 0.36, 1] as const } },
   }
   const primaryHref = hero.bookingUrl || bookingUrl
+  const pillText = seoSettings.availabilityText.trim() || hero.eyebrow
 
   return (
     <section id="top" className="bg-white py-24 md:py-32">
@@ -301,13 +308,21 @@ function Hero({ hero, bookingUrl }: { hero: HeroContent; bookingUrl: string }) {
       >
         <motion.span
           variants={item}
-          className="inline-flex items-center gap-2 rounded-full bg-brand-tint px-3.5 py-1.5 font-mono text-[11px] tracking-[0.04em] text-brand-deep md:text-xs"
+          className={`inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 font-mono text-[11px] tracking-[0.04em] md:text-xs ${
+            seoSettings.availableForWork ? 'bg-brand-tint text-brand-deep' : 'border border-line bg-paper text-muted'
+          }`}
         >
           <span className="relative flex h-2 w-2">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand opacity-50" />
-            <span className="relative inline-flex h-2 w-2 rounded-full bg-brand" />
+            {seoSettings.availableForWork && (
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand opacity-50" />
+            )}
+            <span
+              className={`relative inline-flex h-2 w-2 rounded-full ${
+                seoSettings.availableForWork ? 'bg-brand' : 'bg-muted/60'
+              }`}
+            />
           </span>
-          {hero.eyebrow}
+          {pillText}
         </motion.span>
 
         <motion.h1
@@ -326,6 +341,7 @@ function Hero({ hero, bookingUrl }: { hero: HeroContent; bookingUrl: string }) {
             href={primaryHref}
             target="_blank"
             rel="noreferrer"
+            onClick={() => trackAnalyticsEvent('cta_click', 'Hero: Book a 15-Min Call')}
             className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-ink px-7 py-3.5 text-[15px] font-medium text-white transition-colors hover:bg-brand sm:w-auto"
           >
             <Calendar size={17} />
@@ -522,7 +538,10 @@ function ProjectCard({ p, onPlay }: { p: ProjectItem; onPlay: (p: ProjectItem) =
 
       <button
         type="button"
-        onClick={() => onPlay(p)}
+        onClick={() => {
+          trackAnalyticsEvent('project_click', `Project Loom: ${p.title}`)
+          onPlay(p)
+        }}
         aria-label={`${p.videoLabel}: ${p.title}`}
         className="group relative mt-6 aspect-[16/10] w-full overflow-hidden rounded-2xl border border-line bg-paper text-left"
       >
@@ -549,6 +568,7 @@ function ProjectCard({ p, onPlay }: { p: ProjectItem; onPlay: (p: ProjectItem) =
             href={p.liveUrl}
             target="_blank"
             rel="noreferrer"
+            onClick={() => trackAnalyticsEvent('project_click', `Project Live: ${p.title}`)}
             className="group inline-flex items-center gap-1 text-sm font-medium text-ink transition-colors hover:text-brand"
           >
             {p.liveLabel}
@@ -644,6 +664,7 @@ function VideoModal({
                     href={bookingUrl}
                     target="_blank"
                     rel="noreferrer"
+                    onClick={() => trackAnalyticsEvent('cta_click', `Modal CTA: ${project.title}`)}
                     className="mt-2 inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand"
                   >
                     <Calendar size={15} />
@@ -813,6 +834,7 @@ function Services({ services, bookingUrl }: { services: ServicesContent; booking
                         href={s.ctaUrl || bookingUrl}
                         target="_blank"
                         rel="noreferrer"
+                        onClick={() => trackAnalyticsEvent('cta_click', `Service CTA: ${s.title}`)}
                         aria-label={`Discuss ${s.title}`}
                         className="flex h-[42px] w-[42px] items-center justify-center rounded-full bg-ink text-white transition-colors hover:bg-brand"
                       >
@@ -887,8 +909,205 @@ function renderSocialIcon(link: SocialLinkItem) {
   return <Globe size={16} />
 }
 
+const LEAD_PROJECT_TYPES = [
+  'Custom Web App / MVP',
+  'Business Website',
+  'AI & Workflow Automation',
+  'Other',
+] as const
+
+function QuickMessageModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [projectType, setProjectType] = useState<string>(LEAD_PROJECT_TYPES[0])
+  const [message, setMessage] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [submitted, setSubmitted] = useState(false)
+  const [errorMsg, setErrorMsg] = useState('')
+
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.body.style.overflow = prev
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [open, onClose])
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!name.trim() || !email.trim() || !message.trim()) return
+    setSubmitting(true)
+    setErrorMsg('')
+    const res = await submitLead({ name, email, projectType, message })
+    setSubmitting(false)
+    if (res.ok) {
+      trackAnalyticsEvent('cta_click', `Lead Submitted: ${projectType}`)
+      setSubmitted(true)
+      setName('')
+      setEmail('')
+      setMessage('')
+    } else {
+      setErrorMsg(res.error)
+    }
+  }
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/60 p-4 backdrop-blur-sm"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={onClose}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Send a quick message"
+        >
+          <motion.div
+            initial={{ opacity: 0, y: 20, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.98 }}
+            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[520px] overflow-hidden rounded-3xl border border-line bg-white"
+          >
+            <div className="flex items-center justify-between gap-4 border-b border-line px-6 py-4">
+              <div>
+                <p className="font-display text-lg font-bold tracking-[-0.02em] text-ink">Send a Quick Message</p>
+                <p className="font-mono text-[11px] text-muted">Direct to my inbox — usually reply within a few hours</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSubmitted(false)
+                  setErrorMsg('')
+                  onClose()
+                }}
+                aria-label="Close message form"
+                className="flex h-10 w-10 items-center justify-center rounded-full border border-line text-ink transition-colors hover:bg-paper"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {submitted ? (
+              <div className="space-y-4 p-8 text-center">
+                <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-brand-tint text-brand">
+                  <Check size={22} strokeWidth={2.5} />
+                </span>
+                <h3 className="text-xl text-ink">Message received</h3>
+                <p className="mx-auto max-w-[360px] text-sm text-body">
+                  Thanks for reaching out. I'll review your note and reply to your email shortly.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSubmitted(false)
+                    onClose()
+                  }}
+                  className="inline-flex items-center justify-center rounded-full bg-ink px-6 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand"
+                >
+                  Done
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleSubmit} className="space-y-4 p-6">
+                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1.5 block font-mono text-[11px] tracking-[0.06em] text-muted uppercase">
+                      Name *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="Your name"
+                      className="w-full rounded-xl border border-line bg-paper px-3.5 py-2.5 text-sm text-ink focus:border-brand focus:bg-white focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block font-mono text-[11px] tracking-[0.06em] text-muted uppercase">
+                      Email *
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="you@company.com"
+                      className="w-full rounded-xl border border-line bg-paper px-3.5 py-2.5 text-sm text-ink focus:border-brand focus:bg-white focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block font-mono text-[11px] tracking-[0.06em] text-muted uppercase">
+                    Project Type
+                  </label>
+                  <select
+                    value={projectType}
+                    onChange={(e) => setProjectType(e.target.value)}
+                    className="w-full rounded-xl border border-line bg-paper px-3.5 py-2.5 text-sm text-ink focus:border-brand focus:bg-white focus:outline-none"
+                  >
+                    {LEAD_PROJECT_TYPES.map((type) => (
+                      <option key={type} value={type}>
+                        {type}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block font-mono text-[11px] tracking-[0.06em] text-muted uppercase">
+                    Message *
+                  </label>
+                  <textarea
+                    rows={3}
+                    required
+                    value={message}
+                    onChange={(e) => setMessage(e.target.value)}
+                    placeholder="Briefly share what you're building or trying to automate..."
+                    className="w-full rounded-xl border border-line bg-paper px-3.5 py-2.5 text-sm text-ink focus:border-brand focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                {errorMsg && <p className="rounded-xl bg-red-50 px-3.5 py-2.5 text-xs text-red-700">{errorMsg}</p>}
+
+                <div className="flex justify-end gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="rounded-full border border-line bg-white px-5 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-paper"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="inline-flex items-center gap-2 rounded-full bg-ink px-6 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand disabled:opacity-50"
+                  >
+                    {submitting ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}
+                    Send Message
+                  </button>
+                </div>
+              </form>
+            )}
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  )
+}
+
 function Contact({ footer }: { footer: FooterContent }) {
   const [copied, setCopied] = useState(false)
+  const [messageOpen, setMessageOpen] = useState(false)
 
   const copyEmail = async () => {
     try {
@@ -922,15 +1141,26 @@ function Contact({ footer }: { footer: FooterContent }) {
                 href={footer.bookingUrl}
                 target="_blank"
                 rel="noreferrer"
+                onClick={() => trackAnalyticsEvent('cta_click', 'Contact: Book a 15-Min Call')}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-white px-6 py-3 text-[15px] font-medium text-ink transition-colors hover:bg-brand-tint sm:w-auto"
               >
                 <Calendar size={17} />
                 {footer.bookingCtaText}
               </a>
-              <a href={footer.whatsappUrl} target="_blank" rel="noreferrer" className={outline}>
+              <a
+                href={footer.whatsappUrl}
+                target="_blank"
+                rel="noreferrer"
+                onClick={() => trackAnalyticsEvent('cta_click', 'Contact: WhatsApp')}
+                className={outline}
+              >
                 <MessageCircle size={17} />
                 {footer.whatsappCtaText}
               </a>
+              <button type="button" onClick={() => setMessageOpen(true)} className={outline}>
+                <Send size={16} />
+                Send a Quick Message
+              </button>
               <button type="button" onClick={copyEmail} className={outline} aria-live="polite">
                 {copied ? <Check size={17} className="text-brand" /> : <Copy size={17} />}
                 {copied ? 'Copied!' : footer.copyEmailText}
@@ -956,6 +1186,7 @@ function Contact({ footer }: { footer: FooterContent }) {
           </div>
         </Reveal>
       </div>
+      <QuickMessageModal open={messageOpen} onClose={() => setMessageOpen(false)} />
     </section>
   )
 }
@@ -1367,12 +1598,43 @@ function CustomSectionBlock({ section }: { section: CustomSection }) {
   )
 }
 
+function setMetaTag(selector: string, attrName: string, attrValue: string, content: string) {
+  if (!content) return
+  let el = document.querySelector<HTMLMetaElement>(selector)
+  if (!el) {
+    el = document.createElement('meta')
+    el.setAttribute(attrName, attrValue)
+    document.head.appendChild(el)
+  }
+  el.setAttribute('content', content)
+}
+
 function PortfolioHome() {
   const [portfolio, setPortfolio] = useState<PortfolioData>(DEFAULT_PORTFOLIO_DATA)
 
   useEffect(() => {
-    document.title = portfolio.siteMeta.siteTitle
-  }, [portfolio.siteMeta.siteTitle])
+    const resolvedTitle = portfolio.seoSettings.siteTitle || portfolio.siteMeta.siteTitle
+    document.title = resolvedTitle
+    setMetaTag('meta[name="description"]', 'name', 'description', portfolio.seoSettings.metaDescription)
+    setMetaTag('meta[property="og:title"]', 'property', 'og:title', resolvedTitle)
+    setMetaTag('meta[property="og:description"]', 'property', 'og:description', portfolio.seoSettings.metaDescription)
+    setMetaTag('meta[property="og:image"]', 'property', 'og:image', portfolio.seoSettings.ogImageUrl)
+    setMetaTag('meta[name="twitter:image"]', 'name', 'twitter:image', portfolio.seoSettings.ogImageUrl)
+
+    if (portfolio.seoSettings.faviconUrl) {
+      let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
+      if (!link) {
+        link = document.createElement('link')
+        link.rel = 'icon'
+        document.head.appendChild(link)
+      }
+      link.href = portfolio.seoSettings.faviconUrl
+    }
+  }, [portfolio.seoSettings, portfolio.siteMeta.siteTitle])
+
+  useEffect(() => {
+    trackAnalyticsEvent('page_view', window.location.pathname || '/')
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -1395,7 +1657,7 @@ function PortfolioHome() {
         mobileCtaText={portfolio.footer.bookingCtaText}
       />
       <main>
-        <Hero hero={portfolio.hero} bookingUrl={bookingUrl} />
+        <Hero hero={portfolio.hero} seoSettings={portfolio.seoSettings} bookingUrl={bookingUrl} />
         <Work
           workMeta={portfolio.workMeta}
           projects={portfolio.projects}

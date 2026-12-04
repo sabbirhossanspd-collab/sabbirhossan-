@@ -159,6 +159,43 @@ export type CustomSection = {
   items: CustomSectionItem[]
 }
 
+export type SeoSettingsContent = {
+  siteTitle: string
+  metaDescription: string
+  availableForWork: boolean
+  availabilityText: string
+  faviconUrl: string
+  ogImageUrl: string
+}
+
+export type LeadStatus = 'New' | 'Replied' | 'Archived'
+
+export type LeadItem = {
+  id: string
+  name: string
+  email: string
+  projectType: string
+  message: string
+  status: LeadStatus
+  createdAt: string
+}
+
+export type AnalyticsEventType = 'page_view' | 'cta_click' | 'project_click'
+
+export type AnalyticsBreakdownItem = {
+  label: string
+  eventType: AnalyticsEventType
+  count: number
+}
+
+export type AnalyticsSummary = {
+  tableExists: boolean
+  totalViews: number
+  ctaClicks: number
+  projectClicks: number
+  topItems: AnalyticsBreakdownItem[]
+}
+
 export type ProjectCategory = 'SaaS' | 'Web' | 'Automation'
 
 export type ProjectItem = {
@@ -185,6 +222,7 @@ export type ProjectItem = {
 
 export type PortfolioData = {
   siteMeta: SiteMetaContent
+  seoSettings: SeoSettingsContent
   hero: HeroContent
   workMeta: WorkMetaContent
   process: ProcessContent
@@ -201,6 +239,16 @@ export const DEFAULT_SITE_META: SiteMetaContent = {
   brandName: 'Sabbir.',
   monogram: 'S',
   siteTitle: 'Md Sabbir Hossan — Full-Stack Web & AI Automation Builder',
+}
+
+export const DEFAULT_SEO_SETTINGS: SeoSettingsContent = {
+  siteTitle: 'Md Sabbir Hossan — Full-Stack Web & AI Automation Builder',
+  metaDescription:
+    'Explore Md Sabbir Hossan’s portfolio of custom web apps, business websites, and AI automation for founders and businesses seeking efficient, margin-saving systems.',
+  availableForWork: true,
+  availabilityText: '',
+  faviconUrl: '/favicon.png',
+  ogImageUrl: 'https://sabbirhossan.pages.dev/og-image.png',
 }
 
 export const DEFAULT_HERO: HeroContent = {
@@ -411,6 +459,7 @@ export const DEFAULT_PROJECTS: ProjectItem[] = [
 
 export const DEFAULT_PORTFOLIO_DATA: PortfolioData = {
   siteMeta: DEFAULT_SITE_META,
+  seoSettings: DEFAULT_SEO_SETTINGS,
   hero: DEFAULT_HERO,
   workMeta: DEFAULT_WORK_META,
   process: DEFAULT_PROCESS,
@@ -481,6 +530,24 @@ function normalizeSiteMeta(raw: unknown): SiteMetaContent {
     brandName: pickString(data, ['brandName', 'brand_name'], DEFAULT_SITE_META.brandName),
     monogram: pickString(data, ['monogram', 'logoLetter', 'logo_letter'], DEFAULT_SITE_META.monogram),
     siteTitle: pickString(data, ['siteTitle', 'site_title', 'pageTitle', 'page_title'], DEFAULT_SITE_META.siteTitle),
+  }
+}
+
+function normalizeSeoSettings(raw: unknown): SeoSettingsContent {
+  const data = asRecord(raw)
+  if (!data) return DEFAULT_SEO_SETTINGS
+  return {
+    siteTitle: pickString(data, ['siteTitle', 'site_title'], DEFAULT_SEO_SETTINGS.siteTitle),
+    metaDescription: pickString(data, ['metaDescription', 'meta_description', 'description'], DEFAULT_SEO_SETTINGS.metaDescription),
+    availableForWork:
+      typeof data.availableForWork === 'boolean'
+        ? data.availableForWork
+        : typeof data.available_for_work === 'boolean'
+          ? data.available_for_work
+          : DEFAULT_SEO_SETTINGS.availableForWork,
+    availabilityText: pickOptionalString(data, ['availabilityText', 'availability_text', 'statusText', 'status_text'], ''),
+    faviconUrl: pickString(data, ['faviconUrl', 'favicon_url'], DEFAULT_SEO_SETTINGS.faviconUrl),
+    ogImageUrl: pickString(data, ['ogImageUrl', 'og_image_url', 'ogImage'], DEFAULT_SEO_SETTINGS.ogImageUrl),
   }
 }
 
@@ -976,6 +1043,7 @@ export async function fetchPortfolioData(): Promise<PortfolioData> {
         .select('section_key, data')
         .in('section_key', [
           'site_meta',
+          'seo_settings',
           'hero',
           'work',
           'process',
@@ -991,6 +1059,7 @@ export async function fetchPortfolioData(): Promise<PortfolioData> {
     ])
 
     let siteMeta = DEFAULT_SITE_META
+    let seoSettings = DEFAULT_SEO_SETTINGS
     let hero = DEFAULT_HERO
     let workMeta = DEFAULT_WORK_META
     let process = DEFAULT_PROCESS
@@ -1010,6 +1079,7 @@ export async function fetchPortfolioData(): Promise<PortfolioData> {
       }
 
       if (sectionMap.has('site_meta')) siteMeta = normalizeSiteMeta(sectionMap.get('site_meta'))
+      if (sectionMap.has('seo_settings')) seoSettings = normalizeSeoSettings(sectionMap.get('seo_settings'))
       if (sectionMap.has('hero')) hero = normalizeHero(sectionMap.get('hero'))
       if (sectionMap.has('work')) workMeta = normalizeWorkMeta(sectionMap.get('work'))
       if (sectionMap.has('process')) process = normalizeProcess(sectionMap.get('process'))
@@ -1080,7 +1150,7 @@ export async function fetchPortfolioData(): Promise<PortfolioData> {
       }
     })
 
-    return { siteMeta, hero, workMeta, process, services, stack, about, reviews, footer, customSections, projects }
+    return { siteMeta, seoSettings, hero, workMeta, process, services, stack, about, reviews, footer, customSections, projects }
   } catch (err) {
     console.warn('Failed to load portfolio data from Supabase, using fallback content:', err)
     return DEFAULT_PORTFOLIO_DATA
@@ -1091,6 +1161,7 @@ export async function fetchPortfolioData(): Promise<PortfolioData> {
 
 export type SiteContentKey =
   | 'site_meta'
+  | 'seo_settings'
   | 'hero'
   | 'work'
   | 'process'
@@ -1137,7 +1208,7 @@ export async function upsertSiteContentSection(sectionKey: SiteContentKey, data:
   if (error) throw new Error(error.message)
 }
 
-export async function uploadPortfolioAsset(file: File, folder: 'headshots' | 'projects' | 'icons'): Promise<string> {
+export async function uploadPortfolioAsset(file: File, folder: 'headshots' | 'projects' | 'icons' | 'seo'): Promise<string> {
   if (!supabase) throw new Error('Supabase is not configured.')
   const ext = file.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '') || 'png'
   const safeBase = file.name
@@ -1230,6 +1301,7 @@ export async function seedInitialPortfolioData(): Promise<void> {
 
   const siteContentRows = [
     { section_key: 'site_meta', data: DEFAULT_SITE_META },
+    { section_key: 'seo_settings', data: DEFAULT_SEO_SETTINGS },
     { section_key: 'hero', data: DEFAULT_HERO },
     { section_key: 'work', data: DEFAULT_WORK_META },
     { section_key: 'process', data: DEFAULT_PROCESS },
@@ -1261,6 +1333,7 @@ export async function importPortfolioBackup(data: PortfolioData): Promise<void> 
 
   const siteContentRows = [
     { section_key: 'site_meta', data: data.siteMeta },
+    { section_key: 'seo_settings', data: data.seoSettings ?? DEFAULT_SEO_SETTINGS },
     { section_key: 'hero', data: data.hero },
     { section_key: 'work', data: data.workMeta },
     { section_key: 'process', data: data.process },
@@ -1326,4 +1399,143 @@ export async function deletePublicReviewRow(id: string): Promise<void> {
   if (!supabase) throw new Error('Supabase is not configured.')
   const { error } = await supabase.from('reviews').delete().eq('id', id)
   if (error) throw new Error(error.message)
+}
+
+/* -------------------------- leads helpers -------------------------- */
+
+export async function submitLead(input: {
+  name: string
+  email: string
+  projectType: string
+  message: string
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!supabase) {
+    return { ok: false, error: 'Database is not connected.' }
+  }
+  const { error } = await supabase.from('leads').insert({
+    name: input.name.trim(),
+    email: input.email.trim(),
+    project_type: input.projectType.trim() || 'Other',
+    message: input.message.trim(),
+    status: 'New',
+  })
+  if (error) {
+    return { ok: false, error: error.message }
+  }
+  return { ok: true }
+}
+
+export async function fetchLeadsForAdmin(): Promise<{ tableExists: boolean; rows: LeadItem[] }> {
+  if (!supabase) return { tableExists: false, rows: [] }
+  const { data, error } = await supabase.from('leads').select('*').order('created_at', { ascending: false })
+  if (error) {
+    return { tableExists: false, rows: [] }
+  }
+  const rows: LeadItem[] = (Array.isArray(data) ? data : []).map((row) => {
+    const rec = row as UnknownRecord
+    const statusRaw = pickString(rec, ['status'], 'New')
+    const status: LeadStatus = statusRaw === 'Replied' || statusRaw === 'Archived' ? statusRaw : 'New'
+    return {
+      id: String(rec.id ?? ''),
+      name: pickString(rec, ['name'], 'Visitor'),
+      email: pickString(rec, ['email'], ''),
+      projectType: pickString(rec, ['project_type', 'projectType'], 'Other'),
+      message: pickString(rec, ['message'], ''),
+      status,
+      createdAt: pickString(rec, ['created_at', 'createdAt'], new Date().toISOString()),
+    }
+  })
+  return { tableExists: true, rows }
+}
+
+export async function updateLeadStatus(id: string, status: LeadStatus): Promise<void> {
+  if (!supabase) throw new Error('Supabase is not configured.')
+  const { error } = await supabase.from('leads').update({ status }).eq('id', id)
+  if (error) throw new Error(error.message)
+}
+
+export async function deleteLeadRow(id: string): Promise<void> {
+  if (!supabase) throw new Error('Supabase is not configured.')
+  const { error } = await supabase.from('leads').delete().eq('id', id)
+  if (error) throw new Error(error.message)
+}
+
+/* ------------------------ analytics helpers ------------------------ */
+
+export function trackAnalyticsEvent(eventType: AnalyticsEventType, targetName: string): void {
+  if (!supabase) return
+  try {
+    void supabase
+      .from('analytics_events')
+      .insert({
+        event_type: eventType,
+        target_name: targetName.slice(0, 120),
+      })
+      .then(
+        () => undefined,
+        () => undefined,
+      )
+  } catch {
+    // Fail silently if offline or analytics_events table is missing
+  }
+}
+
+export async function fetchAnalyticsSummary(days = 30): Promise<AnalyticsSummary> {
+  const empty: AnalyticsSummary = {
+    tableExists: false,
+    totalViews: 0,
+    ctaClicks: 0,
+    projectClicks: 0,
+    topItems: [],
+  }
+  if (!supabase) return empty
+
+  const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString()
+  const { data, error } = await supabase
+    .from('analytics_events')
+    .select('event_type, target_name')
+    .gte('created_at', since)
+    .order('created_at', { ascending: false })
+    .limit(5000)
+
+  if (error || !Array.isArray(data)) {
+    return empty
+  }
+
+  let totalViews = 0
+  let ctaClicks = 0
+  let projectClicks = 0
+  const counts = new Map<string, AnalyticsBreakdownItem>()
+
+  for (const row of data) {
+    const rec = row as UnknownRecord
+    const eventType = pickString(rec, ['event_type'], '') as AnalyticsEventType
+    const targetName = pickString(rec, ['target_name'], 'Unknown')
+
+    if (eventType === 'page_view') totalViews += 1
+    else if (eventType === 'cta_click') ctaClicks += 1
+    else if (eventType === 'project_click') projectClicks += 1
+
+    if (eventType === 'cta_click' || eventType === 'project_click') {
+      const key = `${eventType}::${targetName}`
+      const existing = counts.get(key)
+      if (existing) {
+        existing.count += 1
+      } else {
+        counts.set(key, { label: targetName, eventType, count: 1 })
+      }
+    }
+  }
+
+  const topItems = Array.from(counts.values())
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 6)
+
+  return {
+    tableExists: true,
+    totalViews,
+    ctaClicks,
+    projectClicks,
+    topItems,
+  }
 }
