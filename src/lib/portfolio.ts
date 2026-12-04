@@ -747,7 +747,7 @@ export async function upsertSiteContentSection(sectionKey: 'hero' | 'services' |
   if (error) throw new Error(error.message)
 }
 
-export async function uploadPortfolioAsset(file: File, folder: 'headshots' | 'projects'): Promise<string> {
+export async function uploadPortfolioAsset(file: File, folder: 'headshots' | 'projects' | 'icons'): Promise<string> {
   if (!supabase) throw new Error('Supabase is not configured.')
   const ext = file.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '') || 'png'
   const safeBase = file.name

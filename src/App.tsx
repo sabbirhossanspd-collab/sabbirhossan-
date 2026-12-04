@@ -1,36 +1,24 @@
-import { lazy, Suspense, useEffect, useState, type ComponentType, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import {
   ArrowUp,
   ArrowUpRight,
-  Atom,
-  Bot,
-  Braces,
   BrainCircuit,
   Calendar,
   Check,
   Copy,
-  Database,
-  FileCode2,
   Globe,
   Layers,
-  LayoutDashboard,
   Mail,
   Menu,
   MessageCircle,
-  Network,
-  PenTool,
   Play,
-  Server,
-  Triangle,
   TrendingUp,
   User,
-  Webhook,
-  Wind,
-  Workflow,
   X,
 } from 'lucide-react'
 import { GithubIcon, InstagramIcon, LinkedinIcon, WhatsappIcon, XIcon, YoutubeIcon } from './components/BrandIcons'
+import { renderPortfolioIcon } from './lib/icons'
 import {
   DEFAULT_PORTFOLIO_DATA,
   fetchPortfolioData,
@@ -47,8 +35,6 @@ import {
 const AdminPage = lazy(() => import('./components/AdminPage'))
 
 const container = 'mx-auto w-full max-w-[1188px] px-5 md:px-6'
-
-type IconType = ComponentType<{ size?: number; className?: string; strokeWidth?: number }>
 
 function isAdminPath(pathname: string): boolean {
   const normalized = pathname.replace(/\/+$/, '') || '/'
@@ -142,33 +128,6 @@ function renderWithHighlight(text: string, highlight?: string): ReactNode {
       {after}
     </>
   )
-}
-
-const ICON_REGISTRY: Record<string, IconType> = {
-  layoutdashboard: LayoutDashboard,
-  globe: Globe,
-  workflow: Workflow,
-  bot: Bot,
-  database: Database,
-  layers: Layers,
-  trendingup: TrendingUp,
-  braincircuit: BrainCircuit,
-  webhook: Webhook,
-  server: Server,
-  pentool: PenTool,
-  atom: Atom,
-  braces: Braces,
-  filecode2: FileCode2,
-  wind: Wind,
-  triangle: Triangle,
-  network: Network,
-  github: GithubIcon as IconType,
-  githubicon: GithubIcon as IconType,
-}
-
-function resolveIcon(iconName: string, fallback: IconType): IconType {
-  const normalized = iconName.toLowerCase().replace(/[^a-z0-9]/g, '')
-  return ICON_REGISTRY[normalized] ?? fallback
 }
 
 /* ------------------------------ navbar ----------------------------- */
@@ -746,21 +705,18 @@ function Stack({ stack }: { stack: StackContent }) {
                   exit: { opacity: 0, transition: { duration: 0.15 } },
                 }}
               >
-                {(activeGroup?.items ?? []).map(({ name, icon }) => {
-                  const Icon = resolveIcon(icon, Braces)
-                  return (
-                    <motion.li
-                      key={name}
-                      variants={{ hidden: { opacity: 0, y: 10 }, show: { opacity: 1, y: 0 } }}
-                      className="group flex h-[112px] w-[calc(33.333%-8px)] flex-col items-center justify-center gap-3 rounded-xl border border-line bg-white px-2 transition-colors hover:border-ink/20 sm:w-[136px]"
-                    >
-                      <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-paper text-ink transition-colors group-hover:bg-brand-tint group-hover:text-brand">
-                        <Icon size={20} strokeWidth={1.75} />
-                      </span>
-                      <span className="text-center font-mono text-[11.5px] leading-tight text-ink">{name}</span>
-                    </motion.li>
-                  )
-                })}
+                {(activeGroup?.items ?? []).map(({ name, icon }) => (
+                  <motion.li
+                    key={name}
+                    variants={{ hidden: { opacity: 0, y: 10 }, show: { opacity: 1, y: 0 } }}
+                    className="group flex h-[112px] w-[calc(33.333%-8px)] flex-col items-center justify-center gap-3 rounded-xl border border-line bg-white px-2 transition-colors hover:border-ink/20 sm:w-[136px]"
+                  >
+                    <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-paper text-ink transition-colors group-hover:bg-brand-tint group-hover:text-brand">
+                      {renderPortfolioIcon(icon, 20, 'braces')}
+                    </span>
+                    <span className="text-center font-mono text-[11.5px] leading-tight text-ink">{name}</span>
+                  </motion.li>
+                ))}
               </motion.ul>
             </AnimatePresence>
           </div>
@@ -823,7 +779,7 @@ function Process() {
 
 /* ----------------------------- services ---------------------------- */
 
-const DEFAULT_SERVICE_ICONS: IconType[] = [LayoutDashboard, Globe, Workflow]
+const DEFAULT_SERVICE_FALLBACK_KEYS = ['layoutdashboard', 'globe', 'workflow'] as const
 
 function Services({ services, bookingUrl }: { services: ServicesContent; bookingUrl: string }) {
   return (
@@ -832,15 +788,13 @@ function Services({ services, bookingUrl }: { services: ServicesContent; booking
         <div className="border-t border-line pt-20 md:pt-24">
           <SectionHeading eyebrow={services.eyebrow} title={services.title} subtitle={services.subtitle} />
           <div className="mt-12 grid grid-cols-1 gap-6 md:grid-cols-3">
-            {services.items.map((s, i) => {
-              const Icon = resolveIcon(s.icon, DEFAULT_SERVICE_ICONS[i % DEFAULT_SERVICE_ICONS.length])
-              return (
-                <Reveal key={`${s.title}-${i}`} delay={i * 0.08}>
-                  <article className="group flex h-full min-h-[300px] flex-col justify-between rounded-3xl border border-line bg-paper p-8 transition-colors hover:border-ink/15">
-                    <div>
-                      <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-brand-tint text-brand">
-                        <Icon size={22} strokeWidth={1.75} />
-                      </span>
+            {services.items.map((s, i) => (
+              <Reveal key={`${s.title}-${i}`} delay={i * 0.08}>
+                <article className="group flex h-full min-h-[300px] flex-col justify-between rounded-3xl border border-line bg-paper p-8 transition-colors hover:border-ink/15">
+                  <div>
+                    <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-brand-tint text-brand">
+                      {renderPortfolioIcon(s.icon, 22, DEFAULT_SERVICE_FALLBACK_KEYS[i % DEFAULT_SERVICE_FALLBACK_KEYS.length])}
+                    </span>
                       <h3 className="mt-6 text-[22px] leading-tight">{s.title}</h3>
                       <p className="mt-3 text-[15px] text-body">{s.body}</p>
                     </div>
@@ -857,9 +811,8 @@ function Services({ services, bookingUrl }: { services: ServicesContent; booking
                       </a>
                     </div>
                   </article>
-                </Reveal>
-              )
-            })}
+              </Reveal>
+            ))}
           </div>
         </div>
       </div>

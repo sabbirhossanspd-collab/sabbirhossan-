@@ -40,44 +40,12 @@ import {
   type SocialLinkItem,
   type StackContent,
 } from '../lib/portfolio'
+import { isCustomIconUrl, PORTFOLIO_ICON_OPTIONS, renderPortfolioIcon } from '../lib/icons'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 
 type AdminTab = 'Hero & About' | 'Projects' | 'Services & Stack' | 'Footer & Contact'
 
 const ADMIN_TABS: readonly AdminTab[] = ['Hero & About', 'Projects', 'Services & Stack', 'Footer & Contact']
-
-const SERVICE_ICONS = [
-  'LayoutDashboard',
-  'Globe',
-  'Workflow',
-  'Bot',
-  'Database',
-  'Layers',
-  'TrendingUp',
-  'BrainCircuit',
-  'Webhook',
-  'Server',
-  'PenTool',
-  'Braces',
-] as const
-
-const STACK_ICONS = [
-  'Braces',
-  'Atom',
-  'FileCode2',
-  'Wind',
-  'Database',
-  'Triangle',
-  'Workflow',
-  'Network',
-  'Webhook',
-  'Bot',
-  'PenTool',
-  'Github',
-  'Server',
-  'Globe',
-  'Layers',
-] as const
 
 const SOCIAL_PLATFORMS = [
   { value: 'github', label: 'GitHub' },
@@ -166,6 +134,90 @@ function AdminMonogram() {
     <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-ink font-display text-[17px] font-extrabold tracking-[-0.04em] text-white">
       S
     </span>
+  )
+}
+
+function IconSelectorField({
+  value,
+  onChange,
+  onUploadError,
+  onUploadSuccess,
+}: {
+  value: string
+  onChange: (nextIcon: string) => void
+  onUploadError: (msg: string) => void
+  onUploadSuccess: (msg: string) => void
+}) {
+  const [uploading, setUploading] = useState(false)
+  const isCustom = isCustomIconUrl(value)
+  const selectValue = isCustom
+    ? '__custom__'
+    : PORTFOLIO_ICON_OPTIONS.find((opt) => opt.toLowerCase() === value.toLowerCase()) ?? 'Braces'
+
+  const handleFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setUploading(true)
+    try {
+      const publicUrl = await uploadPortfolioAsset(file, 'icons')
+      onChange(publicUrl)
+      onUploadSuccess('Icon uploaded. Click Save to apply.')
+    } catch (err) {
+      onUploadError(err instanceof Error ? err.message : 'Icon upload failed.')
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center gap-2">
+        <span
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-line bg-paper text-ink"
+          title={value}
+        >
+          {renderPortfolioIcon(value, 19, 'braces')}
+        </span>
+        <select
+          value={selectValue}
+          onChange={(e) => {
+            const next = e.target.value
+            onChange(next === '__custom__' ? (isCustom ? value : 'https://') : next)
+          }}
+          className={inputClass}
+        >
+          {PORTFOLIO_ICON_OPTIONS.map((iconName) => (
+            <option key={iconName} value={iconName}>
+              {iconName}
+            </option>
+          ))}
+          <option value="__custom__">Custom Image / SVG URL</option>
+        </select>
+        <label
+          title="Upload custom icon (PNG/SVG)"
+          className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-line bg-white text-ink transition-colors hover:border-ink/25 hover:bg-paper"
+        >
+          {uploading ? <Loader2 size={15} className="animate-spin text-brand" /> : <Upload size={15} />}
+          <input
+            type="file"
+            accept="image/*,.svg"
+            disabled={uploading}
+            onChange={handleFile}
+            className="sr-only"
+          />
+        </label>
+      </div>
+      {isCustom && (
+        <input
+          type="url"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder="https://... (PNG or SVG icon URL)"
+          className={inputClass}
+        />
+      )}
+    </div>
   )
 }
 
@@ -1435,22 +1487,17 @@ export default function AdminPage() {
 
                       <div>
                         <label className={labelClass}>Icon</label>
-                        <select
+                        <IconSelectorField
                           value={item.icon}
-                          onChange={(e) =>
+                          onChange={(nextIcon) =>
                             setServices((prev) => ({
                               ...prev,
-                              items: prev.items.map((s, i) => (i === idx ? { ...s, icon: e.target.value } : s)),
+                              items: prev.items.map((s, i) => (i === idx ? { ...s, icon: nextIcon } : s)),
                             }))
                           }
-                          className={inputClass}
-                        >
-                          {SERVICE_ICONS.map((iconName) => (
-                            <option key={iconName} value={iconName}>
-                              {iconName}
-                            </option>
-                          ))}
-                        </select>
+                          onUploadError={(msg) => showToast('error', msg)}
+                          onUploadSuccess={(msg) => showToast('success', msg)}
+                        />
                       </div>
 
                       <div>
@@ -1635,9 +1682,9 @@ export default function AdminPage() {
                             </div>
                             <div>
                               <label className={labelClass}>Icon</label>
-                              <select
+                              <IconSelectorField
                                 value={tech.icon}
-                                onChange={(e) =>
+                                onChange={(nextIcon) =>
                                   setStack((prev) => ({
                                     ...prev,
                                     groups: prev.groups.map((g, gi) =>
@@ -1645,21 +1692,16 @@ export default function AdminPage() {
                                         ? {
                                             ...g,
                                             items: g.items.map((it, ii) =>
-                                              ii === itemIdx ? { ...it, icon: e.target.value } : it,
+                                              ii === itemIdx ? { ...it, icon: nextIcon } : it,
                                             ),
                                           }
                                         : g,
                                     ),
                                   }))
                                 }
-                                className={inputClass}
-                              >
-                                {STACK_ICONS.map((iconName) => (
-                                  <option key={iconName} value={iconName}>
-                                    {iconName}
-                                  </option>
-                                ))}
-                              </select>
+                                onUploadError={(msg) => showToast('error', msg)}
+                                onUploadSuccess={(msg) => showToast('success', msg)}
+                              />
                             </div>
                           </div>
 
