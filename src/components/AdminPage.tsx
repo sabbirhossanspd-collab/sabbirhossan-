@@ -322,9 +322,16 @@ export default function AdminPage() {
     setUploadingHeadshot(true)
     try {
       const publicUrl = await uploadPortfolioAsset(file, 'headshots')
+      const updatedAbout: AboutContent = {
+        ...about,
+        paragraphs: about.paragraphs.map((p) => p.trim()).filter(Boolean),
+        headshotUrl: publicUrl,
+      }
       setAbout((prev) => ({ ...prev, headshotUrl: publicUrl }))
       setFooter((prev) => ({ ...prev, headshotUrl: publicUrl }))
-      showToast('success', 'Headshot uploaded. Click Save Hero & About to publish.')
+      await upsertSiteContentSection('about', updatedAbout)
+      setIsSiteContentEmpty(false)
+      showToast('success', 'Headshot uploaded and published!')
     } catch (err) {
       showToast('error', err instanceof Error ? err.message : 'Headshot upload failed.')
     } finally {
@@ -759,7 +766,7 @@ export default function AdminPage() {
                   <p className="font-mono text-xs tracking-[0.1em] text-brand uppercase">Section 01</p>
                   <h2 className="mt-1 text-2xl">Hero Section</h2>
                 </div>
-                <button type="submit" disabled={savingHeroAbout} className={primaryBtnClass}>
+                <button type="submit" disabled={savingHeroAbout || uploadingHeadshot} className={primaryBtnClass}>
                   {savingHeroAbout ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
                   Save Hero &amp; About
                 </button>
@@ -979,7 +986,7 @@ export default function AdminPage() {
               </div>
 
               <div className="mt-6 flex justify-end border-t border-line pt-5">
-                <button type="submit" disabled={savingHeroAbout} className={primaryBtnClass}>
+                <button type="submit" disabled={savingHeroAbout || uploadingHeadshot} className={primaryBtnClass}>
                   {savingHeroAbout ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
                   Save Hero &amp; About
                 </button>
@@ -1217,7 +1224,7 @@ export default function AdminPage() {
                     <button type="button" onClick={() => setProjectDraft(null)} className={secondaryBtnClass}>
                       Cancel
                     </button>
-                    <button type="submit" disabled={savingProject} className={primaryBtnClass}>
+                    <button type="submit" disabled={savingProject || uploadingProjectImage} className={primaryBtnClass}>
                       {savingProject ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
                       {projectDraft.id ? 'Update Project' : 'Create Project'}
                     </button>
