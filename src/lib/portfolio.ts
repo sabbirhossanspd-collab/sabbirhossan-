@@ -18,9 +18,44 @@ export type HeroContent = {
   bookingUrl: string
 }
 
+export type ProjectUiOverride = {
+  videoLabel?: string
+  liveLabel?: string
+  badgeTone?: 'brand' | 'neutral'
+  solutionHighlight?: string
+}
+
 export type WorkMetaContent = {
   eyebrow: string
   title: string
+  allFilterLabel: string
+  filterTabs: string[]
+  defaultVideoLabel: string
+  defaultLiveLabel: string
+  projectOverrides: Record<string, ProjectUiOverride>
+}
+
+export type ReviewItem = {
+  id: string
+  author: string
+  role: string
+  company?: string
+  projectTitle?: string
+  rating: number
+  quote: string
+  approved: boolean
+  createdAt?: string
+  source?: 'admin' | 'public'
+}
+
+export type ReviewsContent = {
+  enabled: boolean
+  eyebrow: string
+  title: string
+  subtitle: string
+  ctaLabel: string
+  allowPublicSubmission: boolean
+  items: ReviewItem[]
 }
 
 export type ProcessStep = {
@@ -139,6 +174,7 @@ export type ProjectItem = {
   solutionHighlight?: string
   impact: string
   videoLabel: string
+  liveLabel: string
   loomUrl: string
   previewType?: string
   imageUrl?: string
@@ -155,6 +191,7 @@ export type PortfolioData = {
   services: ServicesContent
   stack: StackContent
   about: AboutContent
+  reviews: ReviewsContent
   footer: FooterContent
   customSections: CustomSection[]
   projects: ProjectItem[]
@@ -182,6 +219,21 @@ export const DEFAULT_HERO: HeroContent = {
 export const DEFAULT_WORK_META: WorkMetaContent = {
   eyebrow: 'Case studies',
   title: 'Selected Work',
+  allFilterLabel: 'All',
+  filterTabs: ['SaaS', 'Web', 'Automation'],
+  defaultVideoLabel: 'Watch Walkthrough (Loom)',
+  defaultLiveLabel: 'Visit Live Site',
+  projectOverrides: {},
+}
+
+export const DEFAULT_REVIEWS: ReviewsContent = {
+  enabled: true,
+  eyebrow: 'Client Feedback',
+  title: 'Reviews & Testimonials',
+  subtitle: 'Feedback from founders and teams I have built with.',
+  ctaLabel: 'Leave a Review',
+  allowPublicSubmission: true,
+  items: [],
 }
 
 export const DEFAULT_PROCESS: ProcessContent = {
@@ -326,6 +378,7 @@ export const DEFAULT_PROJECTS: ProjectItem[] = [
     solutionHighlight: 'Google Auth, Supabase, and automated courier CSV parsing',
     impact: 'Instant per-order net margin clarity without hours of manual reconciliation.',
     videoLabel: 'Watch 90s Walkthrough (Loom)',
+    liveLabel: 'Visit Live Site',
     loomUrl: '',
     previewType: 'truemargin',
     imageUrl: '',
@@ -347,6 +400,7 @@ export const DEFAULT_PROJECTS: ProjectItem[] = [
     solutionHighlight: 'end-to-end tool integrations, automated lead routing, and frictionless booking',
     impact: 'Eliminated manual intake work and accelerated discovery call turnaround.',
     videoLabel: 'Watch 60s Walkthrough (Loom)',
+    liveLabel: 'Visit Live Site',
     loomUrl: '',
     previewType: 'agency',
     imageUrl: '',
@@ -363,6 +417,7 @@ export const DEFAULT_PORTFOLIO_DATA: PortfolioData = {
   services: DEFAULT_SERVICES,
   stack: DEFAULT_STACK,
   about: DEFAULT_ABOUT,
+  reviews: DEFAULT_REVIEWS,
   footer: DEFAULT_FOOTER,
   customSections: [],
   projects: DEFAULT_PROJECTS,
@@ -473,9 +528,87 @@ function normalizeHero(raw: unknown): HeroContent {
 function normalizeWorkMeta(raw: unknown): WorkMetaContent {
   const data = asRecord(raw)
   if (!data) return DEFAULT_WORK_META
+
+  const rawOverrides = asRecord(data.projectOverrides)
+  const projectOverrides: Record<string, ProjectUiOverride> = {}
+  if (rawOverrides) {
+    for (const [key, val] of Object.entries(rawOverrides)) {
+      const rec = asRecord(val)
+      if (!rec) continue
+      const badgeToneRaw = pickOptionalString(rec, ['badgeTone'], '').toLowerCase()
+      projectOverrides[key] = {
+        videoLabel: pickOptionalString(rec, ['videoLabel'], '') || undefined,
+        liveLabel: pickOptionalString(rec, ['liveLabel'], '') || undefined,
+        badgeTone: badgeToneRaw === 'brand' || badgeToneRaw === 'neutral' ? badgeToneRaw : undefined,
+        solutionHighlight: pickOptionalString(rec, ['solutionHighlight'], '') || undefined,
+      }
+    }
+  }
+
   return {
     eyebrow: pickString(data, ['eyebrow', 'kicker'], DEFAULT_WORK_META.eyebrow),
     title: pickString(data, ['title', 'heading', 'headline'], DEFAULT_WORK_META.title),
+    allFilterLabel: pickString(data, ['allFilterLabel', 'all_filter_label'], DEFAULT_WORK_META.allFilterLabel),
+    filterTabs: pickStringArray(data.filterTabs ?? data.filter_tabs, DEFAULT_WORK_META.filterTabs),
+    defaultVideoLabel: pickString(data, ['defaultVideoLabel', 'default_video_label'], DEFAULT_WORK_META.defaultVideoLabel),
+    defaultLiveLabel: pickString(data, ['defaultLiveLabel', 'default_live_label'], DEFAULT_WORK_META.defaultLiveLabel),
+    projectOverrides,
+  }
+}
+
+function normalizeReviewItems(rawList: unknown[], source: 'admin' | 'public'): ReviewItem[] {
+  return rawList
+    .map((entry, idx): ReviewItem | null => {
+      const rec = asRecord(entry)
+      if (!rec) return null
+      const author = pickOptionalString(rec, ['author', 'name', 'client_name'])
+      const quote = pickOptionalString(rec, ['quote', 'review', 'comment', 'message', 'body'])
+      if (!author || !quote) return null
+      const ratingNum = typeof rec.rating === 'number' ? rec.rating : Number(rec.rating)
+      const rating = Number.isFinite(ratingNum) ? Math.min(5, Math.max(1, Math.round(ratingNum))) : 5
+      const approved =
+        typeof rec.is_approved === 'boolean'
+          ? rec.is_approved
+          : typeof rec.approved === 'boolean'
+            ? rec.approved
+            : source === 'admin'
+      const company = pickOptionalString(rec, ['company', 'organization'], '') || undefined
+      const projectTitle = pickOptionalString(rec, ['projectTitle', 'project_title'], '') || undefined
+      const createdAt = pickOptionalString(rec, ['createdAt', 'created_at'], '') || undefined
+      return {
+        id: String(rec.id ?? `${source}-review-${idx}`),
+        author,
+        role: pickOptionalString(rec, ['role', 'title', 'designation'], 'Client'),
+        ...(company ? { company } : {}),
+        ...(projectTitle ? { projectTitle } : {}),
+        rating,
+        quote,
+        approved,
+        ...(createdAt ? { createdAt } : {}),
+        source,
+      }
+    })
+    .filter((item): item is ReviewItem => item !== null)
+}
+
+function normalizeReviews(raw: unknown): ReviewsContent {
+  const data = asRecord(raw)
+  if (!data) return DEFAULT_REVIEWS
+
+  const rawItems = Array.isArray(data.items) ? data.items : []
+  return {
+    enabled: typeof data.enabled === 'boolean' ? data.enabled : DEFAULT_REVIEWS.enabled,
+    eyebrow: pickString(data, ['eyebrow', 'kicker'], DEFAULT_REVIEWS.eyebrow),
+    title: pickString(data, ['title', 'heading'], DEFAULT_REVIEWS.title),
+    subtitle: pickString(data, ['subtitle', 'description'], DEFAULT_REVIEWS.subtitle),
+    ctaLabel: pickString(data, ['ctaLabel', 'cta_label'], DEFAULT_REVIEWS.ctaLabel),
+    allowPublicSubmission:
+      typeof data.allowPublicSubmission === 'boolean'
+        ? data.allowPublicSubmission
+        : typeof data.allow_public_submission === 'boolean'
+          ? data.allow_public_submission
+          : DEFAULT_REVIEWS.allowPublicSubmission,
+    items: normalizeReviewItems(rawItems, 'admin'),
   }
 }
 
@@ -821,6 +954,7 @@ function normalizeProjectRow(row: UnknownRecord, idx: number): ProjectItem | nul
     solutionHighlight: pickOptionalString(row, ['solution_highlight', 'solutionHighlight'], '') || undefined,
     impact: pickOptionalString(row, ['impact', 'result', 'outcome'], ''),
     videoLabel: pickString(row, ['video_label', 'videoLabel', 'walkthrough_label'], 'Watch Walkthrough (Loom)'),
+    liveLabel: pickString(row, ['live_label', 'liveLabel'], 'Visit Live Site'),
     loomUrl: pickOptionalString(row, ['loom_url', 'loomUrl', 'video_url', 'videoUrl'], ''),
     previewType: pickOptionalString(row, ['preview_type', 'previewType', 'slug'], '') || undefined,
     imageUrl: pickOptionalString(row, ['image_url', 'imageUrl', 'thumbnail_url', 'thumbnailUrl', 'preview_image_url'], ''),
@@ -836,12 +970,24 @@ export async function fetchPortfolioData(): Promise<PortfolioData> {
   }
 
   try {
-    const [contentResult, projectsResult] = await Promise.all([
+    const [contentResult, projectsResult, publicReviewsResult] = await Promise.all([
       supabase
         .from('site_content')
         .select('section_key, data')
-        .in('section_key', ['site_meta', 'hero', 'work', 'process', 'services', 'stack', 'about', 'footer', 'custom_sections']),
+        .in('section_key', [
+          'site_meta',
+          'hero',
+          'work',
+          'process',
+          'services',
+          'stack',
+          'about',
+          'reviews',
+          'footer',
+          'custom_sections',
+        ]),
       supabase.from('projects').select('*').order('sort_order', { ascending: true }),
+      supabase.from('reviews').select('*').eq('is_approved', true).order('created_at', { ascending: false }),
     ])
 
     let siteMeta = DEFAULT_SITE_META
@@ -851,6 +997,7 @@ export async function fetchPortfolioData(): Promise<PortfolioData> {
     let services = DEFAULT_SERVICES
     let stack = DEFAULT_STACK
     let about = DEFAULT_ABOUT
+    let reviews = DEFAULT_REVIEWS
     let footer = DEFAULT_FOOTER
     let customSections: CustomSection[] = []
 
@@ -869,10 +1016,21 @@ export async function fetchPortfolioData(): Promise<PortfolioData> {
       if (sectionMap.has('services')) services = normalizeServices(sectionMap.get('services'))
       if (sectionMap.has('stack')) stack = normalizeStack(sectionMap.get('stack'))
       if (sectionMap.has('about')) about = normalizeAbout(sectionMap.get('about'))
+      if (sectionMap.has('reviews')) reviews = normalizeReviews(sectionMap.get('reviews'))
       if (sectionMap.has('footer')) footer = normalizeFooter(sectionMap.get('footer'))
       if (sectionMap.has('custom_sections')) customSections = normalizeCustomSections(sectionMap.get('custom_sections'))
     } else if (contentResult.error) {
       console.warn('Supabase site_content fetch failed, using fallback content:', contentResult.error.message)
+    }
+
+    if (!publicReviewsResult.error && Array.isArray(publicReviewsResult.data)) {
+      const approvedPublic = normalizeReviewItems(publicReviewsResult.data, 'public')
+      if (approvedPublic.length > 0) {
+        reviews = {
+          ...reviews,
+          items: [...reviews.items, ...approvedPublic],
+        }
+      }
     }
 
     const resolvedBookingUrl =
@@ -911,7 +1069,18 @@ export async function fetchPortfolioData(): Promise<PortfolioData> {
       console.warn('Supabase projects fetch failed, using fallback projects:', projectsResult.error.message)
     }
 
-    return { siteMeta, hero, workMeta, process, services, stack, about, footer, customSections, projects }
+    projects = projects.map((project) => {
+      const override = workMeta.projectOverrides[project.id] ?? workMeta.projectOverrides[project.title]
+      return {
+        ...project,
+        videoLabel: override?.videoLabel || (project.videoLabel !== 'Watch Walkthrough (Loom)' ? project.videoLabel : workMeta.defaultVideoLabel),
+        liveLabel: override?.liveLabel || project.liveLabel || workMeta.defaultLiveLabel,
+        badgeTone: override?.badgeTone || project.badgeTone,
+        solutionHighlight: override?.solutionHighlight || project.solutionHighlight,
+      }
+    })
+
+    return { siteMeta, hero, workMeta, process, services, stack, about, reviews, footer, customSections, projects }
   } catch (err) {
     console.warn('Failed to load portfolio data from Supabase, using fallback content:', err)
     return DEFAULT_PORTFOLIO_DATA
@@ -928,6 +1097,7 @@ export type SiteContentKey =
   | 'services'
   | 'stack'
   | 'about'
+  | 'reviews'
   | 'footer'
   | 'custom_sections'
 
@@ -1066,6 +1236,7 @@ export async function seedInitialPortfolioData(): Promise<void> {
     { section_key: 'services', data: DEFAULT_SERVICES },
     { section_key: 'stack', data: DEFAULT_STACK },
     { section_key: 'about', data: DEFAULT_ABOUT },
+    { section_key: 'reviews', data: DEFAULT_REVIEWS },
     { section_key: 'footer', data: DEFAULT_FOOTER },
     { section_key: 'custom_sections', data: { sections: [] } },
   ]
@@ -1096,10 +1267,63 @@ export async function importPortfolioBackup(data: PortfolioData): Promise<void> 
     { section_key: 'services', data: data.services },
     { section_key: 'stack', data: data.stack },
     { section_key: 'about', data: data.about },
+    { section_key: 'reviews', data: data.reviews ?? DEFAULT_REVIEWS },
     { section_key: 'footer', data: data.footer },
     { section_key: 'custom_sections', data: { sections: data.customSections } },
   ]
 
   const { error } = await supabase.from('site_content').upsert(siteContentRows, { onConflict: 'section_key' })
+  if (error) throw new Error(error.message)
+}
+
+/* ------------------------- reviews helpers ------------------------- */
+
+export async function submitPublicReview(input: {
+  author: string
+  role: string
+  company?: string
+  projectTitle?: string
+  rating: number
+  quote: string
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!supabase) {
+    return { ok: false, error: 'Database is not connected.' }
+  }
+  const { error } = await supabase.from('reviews').insert({
+    author: input.author.trim(),
+    role: input.role.trim() || 'Client',
+    company: input.company?.trim() || null,
+    project_title: input.projectTitle?.trim() || null,
+    rating: Math.min(5, Math.max(1, Math.round(input.rating))),
+    quote: input.quote.trim(),
+    is_approved: false,
+  })
+  if (error) {
+    return { ok: false, error: error.message }
+  }
+  return { ok: true }
+}
+
+export async function fetchPublicReviewsForAdmin(): Promise<{ tableExists: boolean; rows: ReviewItem[] }> {
+  if (!supabase) return { tableExists: false, rows: [] }
+  const { data, error } = await supabase.from('reviews').select('*').order('created_at', { ascending: false })
+  if (error) {
+    return { tableExists: false, rows: [] }
+  }
+  return {
+    tableExists: true,
+    rows: Array.isArray(data) ? normalizeReviewItems(data, 'public') : [],
+  }
+}
+
+export async function setPublicReviewApproval(id: string, isApproved: boolean): Promise<void> {
+  if (!supabase) throw new Error('Supabase is not configured.')
+  const { error } = await supabase.from('reviews').update({ is_approved: isApproved }).eq('id', id)
+  if (error) throw new Error(error.message)
+}
+
+export async function deletePublicReviewRow(id: string): Promise<void> {
+  if (!supabase) throw new Error('Supabase is not configured.')
+  const { error } = await supabase.from('reviews').delete().eq('id', id)
   if (error) throw new Error(error.message)
 }

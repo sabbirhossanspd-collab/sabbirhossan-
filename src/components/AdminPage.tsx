@@ -16,6 +16,7 @@ import {
   Pencil,
   Plus,
   Save,
+  Star,
   Trash2,
   Upload,
   User,
@@ -25,10 +26,13 @@ import {
   DEFAULT_PORTFOLIO_DATA,
   createProjectRow,
   deleteProjectRow,
+  deletePublicReviewRow,
   fetchAdminPortfolioState,
+  fetchPublicReviewsForAdmin,
   importPortfolioBackup,
   persistProjectOrder,
   seedInitialPortfolioData,
+  setPublicReviewApproval,
   toProjectPayload,
   updateProjectRow,
   uploadPortfolioAsset,
@@ -42,6 +46,8 @@ import {
   type ProcessContent,
   type ProjectCategory,
   type ProjectItem,
+  type ReviewItem,
+  type ReviewsContent,
   type ServicesContent,
   type SiteMetaContent,
   type StackContent,
@@ -50,9 +56,39 @@ import {
 import { isCustomIconUrl, PORTFOLIO_ICON_OPTIONS, renderPortfolioIcon } from '../lib/icons'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 
-type AdminTab = 'Hero & About' | 'Projects' | 'Services & Stack' | 'Footer & Contact'
+type AdminTab = 'Hero & About' | 'Projects' | 'Services & Stack' | 'Reviews' | 'Footer & Contact'
 
-const ADMIN_TABS: readonly AdminTab[] = ['Hero & About', 'Projects', 'Services & Stack', 'Footer & Contact']
+const ADMIN_TABS: readonly AdminTab[] = ['Hero & About', 'Projects', 'Services & Stack', 'Reviews', 'Footer & Contact']
+
+const REVIEWS_TABLE_SQL = `create table if not exists public.reviews (
+  id uuid primary key default gen_random_uuid(),
+  author text not null,
+  role text default 'Client',
+  company text,
+  project_title text,
+  rating int not null default 5 check (rating between 1 and 5),
+  quote text not null,
+  is_approved boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+grant usage on schema public to anon, authenticated;
+grant select, insert on public.reviews to anon;
+grant select, insert, update, delete on public.reviews to authenticated;
+
+alter table public.reviews enable row level security;
+
+create policy "Public read approved reviews"
+  on public.reviews for select to anon, authenticated
+  using (is_approved = true or auth.role() = 'authenticated');
+
+create policy "Public submit reviews"
+  on public.reviews for insert to anon, authenticated
+  with check (is_approved = false);
+
+create policy "Authenticated manage reviews"
+  on public.reviews for update, delete to authenticated
+  using (true) with check (true);`
 
 const SOCIAL_PLATFORMS = [
   { value: 'github', label: 'GitHub' },
@@ -88,29 +124,37 @@ type ProjectDraft = {
   title: string
   tagsInput: string
   tag: string
+  badgeTone: 'brand' | 'neutral'
   role: string
   problem: string
   solution: string
+  solutionHighlight: string
   impact: string
   techStackInput: string
   liveUrl: string
+  liveLabel: string
   loomUrl: string
+  videoLabel: string
   imageUrl: string
   sortOrder: number
 }
 
-function emptyProjectDraft(nextOrder: number): ProjectDraft {
+function emptyProjectDraft(nextOrder: number, workMeta: WorkMetaContent): ProjectDraft {
   return {
     title: '',
     tagsInput: 'Web',
     tag: 'CLIENT DELIVERY',
+    badgeTone: 'neutral',
     role: '',
     problem: '',
     solution: '',
+    solutionHighlight: '',
     impact: '',
     techStackInput: '',
     liveUrl: '',
+    liveLabel: workMeta.defaultLiveLabel || 'Visit Live Site',
     loomUrl: '',
+    videoLabel: workMeta.defaultVideoLabel || 'Watch Walkthrough (Loom)',
     imageUrl: '',
     sortOrder: nextOrder,
   }
@@ -123,13 +167,17 @@ function projectToDraft(project: ProjectItem): ProjectDraft {
     title: project.title,
     tagsInput: tags.join(', '),
     tag: project.badge,
+    badgeTone: project.badgeTone,
     role: project.role,
     problem: project.problem,
     solution: project.solution,
+    solutionHighlight: project.solutionHighlight ?? '',
     impact: project.impact,
     techStackInput: project.chips.join(', '),
     liveUrl: project.liveUrl ?? '',
+    liveLabel: project.liveLabel,
     loomUrl: project.loomUrl,
+    videoLabel: project.videoLabel,
     imageUrl: project.imageUrl ?? '',
     sortOrder: project.sortOrder,
   }
@@ -250,6 +298,9 @@ export default function AdminPage() {
   const [workMeta, setWorkMeta] = useState<WorkMetaContent>(DEFAULT_PORTFOLIO_DATA.workMeta)
   const [process, setProcess] = useState<ProcessContent>(DEFAULT_PORTFOLIO_DATA.process)
   const [about, setAbout] = useState<AboutContent>(DEFAULT_PORTFOLIO_DATA.about)
+  const [reviews, setReviews] = useState<ReviewsContent>(DEFAULT_PORTFOLIO_DATA.reviews)
+  const [publicReviewsTableExists, setPublicReviewsTableExists] = useState(false)
+  const [publicReviewRows, setPublicReviewRows] = useState<ReviewItem[]>([])
   const [services, setServices] = useState<ServicesContent>(DEFAULT_PORTFOLIO_DATA.services)
   const [stack, setStack] = useState<StackContent>(DEFAULT_PORTFOLIO_DATA.stack)
   const [footer, setFooter] = useState<FooterContent>(DEFAULT_PORTFOLIO_DATA.footer)
@@ -263,9 +314,11 @@ export default function AdminPage() {
   const [savingProcess, setSavingProcess] = useState(false)
   const [savingServices, setSavingServices] = useState(false)
   const [savingStack, setSavingStack] = useState(false)
+  const [savingReviews, setSavingReviews] = useState(false)
   const [savingCustomSections, setSavingCustomSections] = useState(false)
   const [savingFooter, setSavingFooter] = useState(false)
   const [importingBackup, setImportingBackup] = useState(false)
+  const [filterTabsInput, setFilterTabsInput] = useState(DEFAULT_PORTFOLIO_DATA.workMeta.filterTabs.join(', '))
 
   // Projects CRUD state
   const [projectDraft, setProjectDraft] = useState<ProjectDraft | null>(null)
@@ -286,15 +339,25 @@ export default function AdminPage() {
   const loadAdminData = useCallback(async () => {
     setDataLoading(true)
     try {
-      const state = await fetchAdminPortfolioState()
+      const [state, publicReviewsState] = await Promise.all([
+        fetchAdminPortfolioState(),
+        fetchPublicReviewsForAdmin(),
+      ])
       const normalizedParagraphs = [...state.portfolio.about.paragraphs]
       while (normalizedParagraphs.length < 3) normalizedParagraphs.push('')
 
       setSiteMeta(state.portfolio.siteMeta)
       setHero(state.portfolio.hero)
       setWorkMeta(state.portfolio.workMeta)
+      setFilterTabsInput(state.portfolio.workMeta.filterTabs.join(', '))
       setProcess(state.portfolio.process)
       setAbout({ ...state.portfolio.about, paragraphs: normalizedParagraphs })
+      setReviews({
+        ...state.portfolio.reviews,
+        items: state.portfolio.reviews.items.filter((item) => item.source !== 'public'),
+      })
+      setPublicReviewsTableExists(publicReviewsState.tableExists)
+      setPublicReviewRows(publicReviewsState.rows)
       setServices(state.portfolio.services)
       setStack(state.portfolio.stack)
       setFooter(state.portfolio.footer)
@@ -472,14 +535,16 @@ export default function AdminPage() {
         {
           title: projectDraft.title,
           badge: projectDraft.tag,
-          badgeTone: /live|saas|featured/i.test(projectDraft.tag) ? 'brand' : 'neutral',
+          badgeTone: projectDraft.badgeTone,
           role: projectDraft.role,
           category: resolvedTags[0],
           tags: resolvedTags,
           problem: projectDraft.problem,
           solution: projectDraft.solution,
+          solutionHighlight: projectDraft.solutionHighlight,
           impact: projectDraft.impact,
-          videoLabel: 'Watch Walkthrough (Loom)',
+          videoLabel: projectDraft.videoLabel.trim() || workMeta.defaultVideoLabel,
+          liveLabel: projectDraft.liveLabel.trim() || workMeta.defaultLiveLabel,
           loomUrl: projectDraft.loomUrl,
           imageUrl: projectDraft.imageUrl,
           chips,
@@ -489,17 +554,47 @@ export default function AdminPage() {
         projectDraft.sortOrder,
       )
 
+      let savedProject: ProjectItem
       if (projectDraft.id) {
         const updated = await updateProjectRow(projectDraft.id, payload)
-        setProjects((prev) =>
-          prev.map((item) => (item.id === updated.id ? updated : item)).sort((a, b) => a.sortOrder - b.sortOrder),
-        )
+        savedProject = updated
         showToast('success', `Updated "${updated.title}".`)
       } else {
         const created = await createProjectRow(payload)
-        setProjects((prev) => [...prev, created].sort((a, b) => a.sortOrder - b.sortOrder))
+        savedProject = created
         showToast('success', `Added "${created.title}".`)
       }
+
+      const nextWorkMeta: WorkMetaContent = {
+        ...workMeta,
+        projectOverrides: {
+          ...workMeta.projectOverrides,
+          [savedProject.id]: {
+            videoLabel: projectDraft.videoLabel.trim() || undefined,
+            liveLabel: projectDraft.liveLabel.trim() || undefined,
+            badgeTone: projectDraft.badgeTone,
+            solutionHighlight: projectDraft.solutionHighlight.trim() || undefined,
+          },
+        },
+      }
+      await upsertSiteContentSection('work', nextWorkMeta)
+      setWorkMeta(nextWorkMeta)
+
+      const mergedSaved: ProjectItem = {
+        ...savedProject,
+        videoLabel: projectDraft.videoLabel.trim() || workMeta.defaultVideoLabel,
+        liveLabel: projectDraft.liveLabel.trim() || workMeta.defaultLiveLabel,
+        badgeTone: projectDraft.badgeTone,
+        solutionHighlight: projectDraft.solutionHighlight.trim() || undefined,
+      }
+
+      setProjects((prev) => {
+        const exists = prev.some((item) => item.id === mergedSaved.id)
+        const nextList = exists
+          ? prev.map((item) => (item.id === mergedSaved.id ? mergedSaved : item))
+          : [...prev, mergedSaved]
+        return nextList.sort((a, b) => a.sortOrder - b.sortOrder)
+      })
 
       setProjectDraft(null)
     } catch (err) {
@@ -554,13 +649,68 @@ export default function AdminPage() {
     e.preventDefault()
     setSavingWorkMeta(true)
     try {
-      await upsertSiteContentSection('work', workMeta)
+      const parsedTabs = filterTabsInput
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean)
+      const nextWorkMeta: WorkMetaContent = {
+        ...workMeta,
+        filterTabs: parsedTabs.length > 0 ? parsedTabs : DEFAULT_PORTFOLIO_DATA.workMeta.filterTabs,
+      }
+      await upsertSiteContentSection('work', nextWorkMeta)
+      setWorkMeta(nextWorkMeta)
       setIsSiteContentEmpty(false)
-      showToast('success', 'Work section heading saved.')
+      showToast('success', 'Work heading & button settings saved.')
     } catch (err) {
-      showToast('error', err instanceof Error ? err.message : 'Failed to save work heading.')
+      showToast('error', err instanceof Error ? err.message : 'Failed to save work settings.')
     } finally {
       setSavingWorkMeta(false)
+    }
+  }
+
+  const handleSaveReviews = async (e: FormEvent) => {
+    e.preventDefault()
+    setSavingReviews(true)
+    try {
+      const cleaned: ReviewsContent = {
+        ...reviews,
+        items: reviews.items
+          .map((item) => ({
+            ...item,
+            author: item.author.trim(),
+            role: item.role.trim() || 'Client',
+            quote: item.quote.trim(),
+          }))
+          .filter((item) => item.author && item.quote),
+      }
+      await upsertSiteContentSection('reviews', cleaned)
+      setReviews(cleaned)
+      setIsSiteContentEmpty(false)
+      showToast('success', 'Reviews saved.')
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Failed to save reviews.')
+    } finally {
+      setSavingReviews(false)
+    }
+  }
+
+  const handleTogglePublicReview = async (id: string, nextApproved: boolean) => {
+    try {
+      await setPublicReviewApproval(id, nextApproved)
+      setPublicReviewRows((prev) => prev.map((r) => (r.id === id ? { ...r, approved: nextApproved } : r)))
+      showToast('success', nextApproved ? 'Review approved and published.' : 'Review hidden from public site.')
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Failed to update review.')
+    }
+  }
+
+  const handleDeletePublicReview = async (id: string) => {
+    try {
+      await deletePublicReviewRow(id)
+      setPublicReviewRows((prev) => prev.filter((r) => r.id !== id))
+      showToast('success', 'Visitor review deleted.')
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Failed to delete review.')
     }
   }
 
@@ -601,6 +751,7 @@ export default function AdminPage() {
       services,
       stack,
       about: { ...about, paragraphs: about.paragraphs.map((p) => p.trim()).filter(Boolean) },
+      reviews,
       footer,
       customSections,
       projects,
@@ -635,6 +786,7 @@ export default function AdminPage() {
         services: parsed.services ?? services,
         stack: parsed.stack ?? stack,
         about: parsed.about ?? about,
+        reviews: parsed.reviews ?? reviews,
         footer: parsed.footer ?? footer,
         customSections: Array.isArray(parsed.customSections) ? parsed.customSections : customSections,
         projects,
@@ -1266,15 +1418,15 @@ export default function AdminPage() {
             <form onSubmit={handleSaveWorkMeta} className="rounded-3xl border border-line bg-white p-6 md:p-8">
               <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line pb-5">
                 <div>
-                  <p className="font-mono text-xs tracking-[0.1em] text-brand uppercase">Section Heading</p>
-                  <h2 className="mt-1 text-2xl">Selected Work Header</h2>
+                  <p className="font-mono text-xs tracking-[0.1em] text-brand uppercase">Work Settings &amp; Buttons</p>
+                  <h2 className="mt-1 text-2xl">Selected Work Header &amp; Filter Buttons</h2>
                 </div>
                 <button type="submit" disabled={savingWorkMeta} className={primaryBtnClass}>
                   {savingWorkMeta ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
-                  Save Heading
+                  Save Work Settings
                 </button>
               </div>
-              <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 <div>
                   <label className={labelClass}>Eyebrow</label>
                   <input
@@ -1293,6 +1445,46 @@ export default function AdminPage() {
                     className={inputClass}
                   />
                 </div>
+                <div>
+                  <label className={labelClass}>"All" Filter Button Label</label>
+                  <input
+                    type="text"
+                    value={workMeta.allFilterLabel}
+                    onChange={(e) => setWorkMeta((prev) => ({ ...prev, allFilterLabel: e.target.value }))}
+                    placeholder="All"
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Filter Buttons (Comma-Separated)</label>
+                  <input
+                    type="text"
+                    value={filterTabsInput}
+                    onChange={(e) => setFilterTabsInput(e.target.value)}
+                    placeholder="SaaS, Web, Automation"
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Default Walkthrough Button Text</label>
+                  <input
+                    type="text"
+                    value={workMeta.defaultVideoLabel}
+                    onChange={(e) => setWorkMeta((prev) => ({ ...prev, defaultVideoLabel: e.target.value }))}
+                    placeholder="Watch Walkthrough (Loom)"
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Default Live Link Text</label>
+                  <input
+                    type="text"
+                    value={workMeta.defaultLiveLabel}
+                    onChange={(e) => setWorkMeta((prev) => ({ ...prev, defaultLiveLabel: e.target.value }))}
+                    placeholder="Visit Live Site"
+                    className={inputClass}
+                  />
+                </div>
               </div>
             </form>
 
@@ -1304,7 +1496,7 @@ export default function AdminPage() {
               </div>
               <button
                 type="button"
-                onClick={() => setProjectDraft(emptyProjectDraft(projects.length + 1))}
+                onClick={() => setProjectDraft(emptyProjectDraft(projects.length + 1, workMeta))}
                 className={primaryBtnClass}
               >
                 <Plus size={16} />
@@ -1406,15 +1598,32 @@ export default function AdminPage() {
                       </div>
                     </div>
 
-                    <div>
-                      <label className={labelClass}>Tag / Status Badge</label>
-                      <input
-                        type="text"
-                        value={projectDraft.tag}
-                        onChange={(e) => setProjectDraft((prev) => (prev ? { ...prev, tag: e.target.value } : prev))}
-                        placeholder="LIVE SAAS PRODUCT"
-                        className={inputClass}
-                      />
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_130px]">
+                      <div>
+                        <label className={labelClass}>Tag / Status Badge</label>
+                        <input
+                          type="text"
+                          value={projectDraft.tag}
+                          onChange={(e) => setProjectDraft((prev) => (prev ? { ...prev, tag: e.target.value } : prev))}
+                          placeholder="LIVE SAAS PRODUCT"
+                          className={inputClass}
+                        />
+                      </div>
+                      <div>
+                        <label className={labelClass}>Badge Style</label>
+                        <select
+                          value={projectDraft.badgeTone}
+                          onChange={(e) =>
+                            setProjectDraft((prev) =>
+                              prev ? { ...prev, badgeTone: e.target.value as 'brand' | 'neutral' } : prev,
+                            )
+                          }
+                          className={inputClass}
+                        >
+                          <option value="brand">Emerald</option>
+                          <option value="neutral">Neutral</option>
+                        </select>
+                      </div>
                     </div>
 
                     <div>
@@ -1448,10 +1657,23 @@ export default function AdminPage() {
                       />
                     </div>
 
-                    <div className="md:col-span-2">
+                    <div>
+                      <label className={labelClass}>Solution Bold Highlight (Optional)</label>
+                      <input
+                        type="text"
+                        value={projectDraft.solutionHighlight}
+                        onChange={(e) =>
+                          setProjectDraft((prev) => (prev ? { ...prev, solutionHighlight: e.target.value } : prev))
+                        }
+                        placeholder="Exact phrase inside Solution to bold"
+                        className={inputClass}
+                      />
+                    </div>
+
+                    <div>
                       <label className={labelClass}>Impact</label>
-                      <textarea
-                        rows={2}
+                      <input
+                        type="text"
                         value={projectDraft.impact}
                         onChange={(e) => setProjectDraft((prev) => (prev ? { ...prev, impact: e.target.value } : prev))}
                         className={inputClass}
@@ -1483,12 +1705,38 @@ export default function AdminPage() {
                     </div>
 
                     <div>
+                      <label className={labelClass}>Live Button Label</label>
+                      <input
+                        type="text"
+                        value={projectDraft.liveLabel}
+                        onChange={(e) =>
+                          setProjectDraft((prev) => (prev ? { ...prev, liveLabel: e.target.value } : prev))
+                        }
+                        placeholder="Visit Live Site"
+                        className={inputClass}
+                      />
+                    </div>
+
+                    <div>
                       <label className={labelClass}>Loom Walkthrough URL</label>
                       <input
                         type="url"
                         value={projectDraft.loomUrl}
                         onChange={(e) => setProjectDraft((prev) => (prev ? { ...prev, loomUrl: e.target.value } : prev))}
                         placeholder="https://www.loom.com/share/..."
+                        className={inputClass}
+                      />
+                    </div>
+
+                    <div>
+                      <label className={labelClass}>Walkthrough Button Label</label>
+                      <input
+                        type="text"
+                        value={projectDraft.videoLabel}
+                        onChange={(e) =>
+                          setProjectDraft((prev) => (prev ? { ...prev, videoLabel: e.target.value } : prev))
+                        }
+                        placeholder="Watch 90s Walkthrough (Loom)"
                         className={inputClass}
                       />
                     </div>
@@ -2466,6 +2714,337 @@ export default function AdminPage() {
                 </div>
               )}
             </form>
+          </div>
+        )}
+
+        {/* Tab: Reviews */}
+        {activeTab === 'Reviews' && (
+          <div className="mt-8 space-y-6">
+            <form onSubmit={handleSaveReviews} className="rounded-3xl border border-line bg-white p-6 md:p-8">
+              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line pb-5">
+                <div>
+                  <p className="font-mono text-xs tracking-[0.1em] text-brand uppercase">Client Reviews</p>
+                  <h2 className="mt-1 text-2xl">Reviews Settings &amp; Curated Testimonials</h2>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setReviews((prev) => ({
+                        ...prev,
+                        items: [
+                          ...prev.items,
+                          {
+                            id: `review-${Date.now()}`,
+                            author: '',
+                            role: 'Founder',
+                            company: '',
+                            projectTitle: projects[0]?.title || '',
+                            rating: 5,
+                            quote: '',
+                            approved: true,
+                            source: 'admin',
+                          },
+                        ],
+                      }))
+                    }
+                    className={secondaryBtnClass}
+                  >
+                    <Plus size={15} />
+                    Add Review
+                  </button>
+                  <button type="submit" disabled={savingReviews} className={primaryBtnClass}>
+                    {savingReviews ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
+                    Save Reviews
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2">
+                <label className="flex items-center justify-between gap-4 rounded-2xl border border-line bg-paper px-4 py-3 text-sm font-medium text-ink">
+                  <span>Show Reviews Section on Live Site</span>
+                  <input
+                    type="checkbox"
+                    checked={reviews.enabled}
+                    onChange={(e) => setReviews((prev) => ({ ...prev, enabled: e.target.checked }))}
+                    className="h-4 w-4 accent-brand"
+                  />
+                </label>
+
+                <label className="flex items-center justify-between gap-4 rounded-2xl border border-line bg-paper px-4 py-3 text-sm font-medium text-ink">
+                  <span>Allow Visitors to Submit Reviews ("Leave a Review")</span>
+                  <input
+                    type="checkbox"
+                    checked={reviews.allowPublicSubmission}
+                    onChange={(e) => setReviews((prev) => ({ ...prev, allowPublicSubmission: e.target.checked }))}
+                    className="h-4 w-4 accent-brand"
+                  />
+                </label>
+              </div>
+
+              <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+                <div>
+                  <label className={labelClass}>Eyebrow</label>
+                  <input
+                    type="text"
+                    value={reviews.eyebrow}
+                    onChange={(e) => setReviews((prev) => ({ ...prev, eyebrow: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Section Title</label>
+                  <input
+                    type="text"
+                    value={reviews.title}
+                    onChange={(e) => setReviews((prev) => ({ ...prev, title: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Subtitle</label>
+                  <input
+                    type="text"
+                    value={reviews.subtitle}
+                    onChange={(e) => setReviews((prev) => ({ ...prev, subtitle: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Review Button Text</label>
+                  <input
+                    type="text"
+                    value={reviews.ctaLabel}
+                    onChange={(e) => setReviews((prev) => ({ ...prev, ctaLabel: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+
+              {reviews.items.length === 0 ? (
+                <div className="mt-6 rounded-2xl border border-dashed border-line bg-paper p-8 text-center">
+                  <p className="font-display text-base text-ink">No admin-added reviews yet</p>
+                  <p className="mt-1 text-sm text-muted">Click "Add Review" above to publish client testimonials directly.</p>
+                </div>
+              ) : (
+                <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2">
+                  {reviews.items.map((review, idx) => (
+                    <div key={review.id || idx} className="space-y-3 rounded-2xl border border-line bg-paper p-5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1">
+                          {[1, 2, 3, 4, 5].map((star) => (
+                            <button
+                              key={star}
+                              type="button"
+                              onClick={() =>
+                                setReviews((prev) => ({
+                                  ...prev,
+                                  items: prev.items.map((r, i) => (i === idx ? { ...r, rating: star } : r)),
+                                }))
+                              }
+                              aria-label={`Set ${star} stars`}
+                            >
+                              <Star
+                                size={16}
+                                className={star <= review.rating ? 'fill-brand text-brand' : 'text-line'}
+                              />
+                            </button>
+                          ))}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <label className="inline-flex items-center gap-1.5 font-mono text-[11px] text-ink">
+                            <input
+                              type="checkbox"
+                              checked={review.approved}
+                              onChange={(e) =>
+                                setReviews((prev) => ({
+                                  ...prev,
+                                  items: prev.items.map((r, i) =>
+                                    i === idx ? { ...r, approved: e.target.checked } : r,
+                                  ),
+                                }))
+                              }
+                              className="h-3.5 w-3.5 accent-brand"
+                            />
+                            Visible
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setReviews((prev) => ({
+                                ...prev,
+                                items: prev.items.filter((_, i) => i !== idx),
+                              }))
+                            }
+                            aria-label="Delete review"
+                            className="flex h-8 w-8 items-center justify-center rounded-full border border-line bg-white text-muted hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div>
+                          <label className={labelClass}>Client Name</label>
+                          <input
+                            type="text"
+                            value={review.author}
+                            onChange={(e) =>
+                              setReviews((prev) => ({
+                                ...prev,
+                                items: prev.items.map((r, i) => (i === idx ? { ...r, author: e.target.value } : r)),
+                              }))
+                            }
+                            placeholder="Client Name"
+                            className={inputClass}
+                          />
+                        </div>
+                        <div>
+                          <label className={labelClass}>Role</label>
+                          <input
+                            type="text"
+                            value={review.role}
+                            onChange={(e) =>
+                              setReviews((prev) => ({
+                                ...prev,
+                                items: prev.items.map((r, i) => (i === idx ? { ...r, role: e.target.value } : r)),
+                              }))
+                            }
+                            placeholder="Founder"
+                            className={inputClass}
+                          />
+                        </div>
+                        <div>
+                          <label className={labelClass}>Company (Optional)</label>
+                          <input
+                            type="text"
+                            value={review.company ?? ''}
+                            onChange={(e) =>
+                              setReviews((prev) => ({
+                                ...prev,
+                                items: prev.items.map((r, i) => (i === idx ? { ...r, company: e.target.value } : r)),
+                              }))
+                            }
+                            placeholder="Company"
+                            className={inputClass}
+                          />
+                        </div>
+                        <div>
+                          <label className={labelClass}>Project Tag (Optional)</label>
+                          <input
+                            type="text"
+                            value={review.projectTitle ?? ''}
+                            onChange={(e) =>
+                              setReviews((prev) => ({
+                                ...prev,
+                                items: prev.items.map((r, i) =>
+                                  i === idx ? { ...r, projectTitle: e.target.value } : r,
+                                ),
+                              }))
+                            }
+                            placeholder="TrueMargin Hub"
+                            className={inputClass}
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className={labelClass}>Review Text</label>
+                        <textarea
+                          rows={3}
+                          value={review.quote}
+                          onChange={(e) =>
+                            setReviews((prev) => ({
+                              ...prev,
+                              items: prev.items.map((r, i) => (i === idx ? { ...r, quote: e.target.value } : r)),
+                            }))
+                          }
+                          placeholder="What did the client say?"
+                          className={inputClass}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </form>
+
+            <section className="rounded-3xl border border-line bg-white p-6 md:p-8">
+              <div className="border-b border-line pb-5">
+                <p className="font-mono text-xs tracking-[0.1em] text-brand uppercase">Public Submissions</p>
+                <h2 className="mt-1 text-2xl">Visitor-Submitted Reviews ({publicReviewRows.length})</h2>
+                <p className="mt-1 text-sm text-body">
+                  Reviews submitted via the "Leave a Review" form on your live site appear here for approval.
+                </p>
+              </div>
+
+              {!publicReviewsTableExists ? (
+                <div className="mt-6 space-y-3 rounded-2xl border border-brand/25 bg-brand-tint/60 p-5">
+                  <p className="text-sm font-medium text-ink">
+                    To let clients submit reviews directly from your public site, run this SQL once in Supabase SQL Editor:
+                  </p>
+                  <pre className="max-h-56 overflow-auto rounded-xl border border-line bg-white p-4 font-mono text-xs text-ink">
+                    {REVIEWS_TABLE_SQL}
+                  </pre>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(REVIEWS_TABLE_SQL)
+                      showToast('success', 'Reviews table SQL copied!')
+                    }}
+                    className={secondaryBtnClass}
+                  >
+                    Copy Reviews SQL
+                  </button>
+                </div>
+              ) : publicReviewRows.length === 0 ? (
+                <p className="mt-6 text-sm text-muted">No visitor submissions yet.</p>
+              ) : (
+                <div className="mt-6 space-y-3">
+                  {publicReviewRows.map((row) => (
+                    <div
+                      key={row.id}
+                      className="flex flex-col justify-between gap-4 rounded-2xl border border-line bg-paper p-5 sm:flex-row sm:items-center"
+                    >
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-display text-base font-bold text-ink">{row.author}</span>
+                          <span className="font-mono text-xs text-muted">
+                            {[row.role, row.company].filter(Boolean).join(' · ')}
+                          </span>
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] ${
+                              row.approved ? 'bg-brand-tint text-brand-deep' : 'bg-white text-muted border border-line'
+                            }`}
+                          >
+                            {row.approved ? 'Approved' : 'Pending'}
+                          </span>
+                        </div>
+                        <p className="mt-2 text-sm text-body">“{row.quote}”</p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleTogglePublicReview(row.id, !row.approved)}
+                          className={row.approved ? secondaryBtnClass : emeraldBtnClass}
+                        >
+                          {row.approved ? 'Hide' : 'Approve'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeletePublicReview(row.id)}
+                          aria-label={`Delete review from ${row.author}`}
+                          className="flex h-9 w-9 items-center justify-center rounded-full border border-line bg-white text-muted hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
           </div>
         )}
 

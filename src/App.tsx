@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import {
   ArrowUp,
@@ -7,10 +7,13 @@ import {
   Check,
   Copy,
   Globe,
+  Loader2,
   Mail,
   Menu,
   MessageCircle,
+  MessageSquarePlus,
   Play,
+  Star,
   User,
   X,
 } from 'lucide-react'
@@ -19,6 +22,7 @@ import { renderPortfolioIcon } from './lib/icons'
 import {
   DEFAULT_PORTFOLIO_DATA,
   fetchPortfolioData,
+  submitPublicReview,
   type AboutContent,
   type CustomSection,
   type FooterContent,
@@ -26,6 +30,7 @@ import {
   type PortfolioData,
   type ProcessContent,
   type ProjectItem,
+  type ReviewsContent,
   type ServicesContent,
   type SiteMetaContent,
   type SocialLinkItem,
@@ -546,7 +551,7 @@ function ProjectCard({ p, onPlay }: { p: ProjectItem; onPlay: (p: ProjectItem) =
             rel="noreferrer"
             className="group inline-flex items-center gap-1 text-sm font-medium text-ink transition-colors hover:text-brand"
           >
-            Visit Live Site
+            {p.liveLabel}
             <ArrowUpRight size={15} className="transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
           </a>
         )}
@@ -665,15 +670,17 @@ function Work({
   bookingUrl: string
   bookingCtaText: string
 }) {
-  const [filter, setFilter] = useState<string>('All')
+  const allLabel = workMeta.allFilterLabel || 'All'
+  const [filter, setFilter] = useState<string>(allLabel)
   const [playing, setPlaying] = useState<ProjectItem | null>(null)
 
+  const baseTabs = workMeta.filterTabs.length > 0 ? workMeta.filterTabs : [...DEFAULT_WORK_FILTERS.slice(1)]
   const extraTags = Array.from(new Set(projects.flatMap((p) => p.tags))).filter(
-    (tag) => !(DEFAULT_WORK_FILTERS as readonly string[]).includes(tag),
+    (tag) => tag !== allLabel && !baseTabs.includes(tag),
   )
-  const filters = [...DEFAULT_WORK_FILTERS, ...extraTags]
-  const activeFilter = filters.includes(filter) ? filter : 'All'
-  const visible = projects.filter((p) => activeFilter === 'All' || p.tags.includes(activeFilter))
+  const filters = Array.from(new Set([allLabel, ...baseTabs, ...extraTags]))
+  const activeFilter = filters.includes(filter) ? filter : allLabel
+  const visible = projects.filter((p) => activeFilter === allLabel || p.tags.includes(activeFilter))
 
   return (
     <section id="work" className="bg-paper py-24">
@@ -980,6 +987,305 @@ function BackToTop() {
   )
 }
 
+/* ----------------------------- reviews ----------------------------- */
+
+function ReviewModal({
+  open,
+  projects,
+  onClose,
+}: {
+  open: boolean
+  projects: ProjectItem[]
+  onClose: () => void
+}) {
+  const [author, setAuthor] = useState('')
+  const [role, setRole] = useState('')
+  const [company, setCompany] = useState('')
+  const [projectTitle, setProjectTitle] = useState('')
+  const [rating, setRating] = useState(5)
+  const [quote, setQuote] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [status, setStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.body.style.overflow = prev
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [open, onClose])
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!author.trim() || !quote.trim()) return
+    setSubmitting(true)
+    setStatus(null)
+    const res = await submitPublicReview({ author, role, company, projectTitle, rating, quote })
+    setSubmitting(false)
+    if (res.ok) {
+      setStatus({ type: 'success', message: 'Thank you! Your review was submitted and is awaiting approval.' })
+      setAuthor('')
+      setRole('')
+      setCompany('')
+      setProjectTitle('')
+      setRating(5)
+      setQuote('')
+    } else {
+      setStatus({ type: 'error', message: res.error })
+    }
+  }
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/60 p-4 backdrop-blur-sm"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={onClose}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Leave a review"
+        >
+          <motion.div
+            initial={{ opacity: 0, y: 20, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.98 }}
+            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[540px] overflow-hidden rounded-3xl border border-line bg-white"
+          >
+            <div className="flex items-center justify-between gap-4 border-b border-line px-6 py-4">
+              <div>
+                <p className="font-display text-lg font-bold tracking-[-0.02em] text-ink">Leave a Review</p>
+                <p className="font-mono text-[11px] text-muted">Share feedback on our work together</p>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close review modal"
+                className="flex h-10 w-10 items-center justify-center rounded-full border border-line text-ink transition-colors hover:bg-paper"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmit} className="space-y-4 p-6">
+              <div>
+                <span className="mb-1.5 block font-mono text-[11px] tracking-[0.06em] text-muted uppercase">Rating</span>
+                <div className="flex items-center gap-1.5">
+                  {[1, 2, 3, 4, 5].map((value) => (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => setRating(value)}
+                      aria-label={`Rate ${value} out of 5`}
+                      className="rounded-lg p-1 transition-transform hover:scale-110"
+                    >
+                      <Star
+                        size={22}
+                        className={value <= rating ? 'fill-brand text-brand' : 'text-line'}
+                      />
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1.5 block font-mono text-[11px] tracking-[0.06em] text-muted uppercase">Your Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={author}
+                    onChange={(e) => setAuthor(e.target.value)}
+                    placeholder="Alex Morgan"
+                    className="w-full rounded-xl border border-line bg-paper px-3.5 py-2.5 text-sm text-ink focus:border-brand focus:bg-white focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block font-mono text-[11px] tracking-[0.06em] text-muted uppercase">Role / Title</label>
+                  <input
+                    type="text"
+                    value={role}
+                    onChange={(e) => setRole(e.target.value)}
+                    placeholder="Founder"
+                    className="w-full rounded-xl border border-line bg-paper px-3.5 py-2.5 text-sm text-ink focus:border-brand focus:bg-white focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1.5 block font-mono text-[11px] tracking-[0.06em] text-muted uppercase">Company (Optional)</label>
+                  <input
+                    type="text"
+                    value={company}
+                    onChange={(e) => setCompany(e.target.value)}
+                    placeholder="Acme Studio"
+                    className="w-full rounded-xl border border-line bg-paper px-3.5 py-2.5 text-sm text-ink focus:border-brand focus:bg-white focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block font-mono text-[11px] tracking-[0.06em] text-muted uppercase">Project (Optional)</label>
+                  <select
+                    value={projectTitle}
+                    onChange={(e) => setProjectTitle(e.target.value)}
+                    className="w-full rounded-xl border border-line bg-paper px-3.5 py-2.5 text-sm text-ink focus:border-brand focus:bg-white focus:outline-none"
+                  >
+                    <option value="">General / All Work</option>
+                    {projects.map((p) => (
+                      <option key={p.id} value={p.title}>
+                        {p.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block font-mono text-[11px] tracking-[0.06em] text-muted uppercase">Your Review *</label>
+                <textarea
+                  rows={3}
+                  required
+                  value={quote}
+                  onChange={(e) => setQuote(e.target.value)}
+                  placeholder="How did the project or automation help your business?"
+                  className="w-full rounded-xl border border-line bg-paper px-3.5 py-2.5 text-sm text-ink focus:border-brand focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              {status && (
+                <p
+                  className={`rounded-xl px-3.5 py-2.5 text-xs ${
+                    status.type === 'success' ? 'bg-brand-tint text-brand-deep' : 'bg-red-50 text-red-700'
+                  }`}
+                >
+                  {status.message}
+                </p>
+              )}
+
+              <div className="flex justify-end gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="rounded-full border border-line bg-white px-5 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-paper"
+                >
+                  Close
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="inline-flex items-center gap-2 rounded-full bg-ink px-6 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand disabled:opacity-50"
+                >
+                  {submitting && <Loader2 size={15} className="animate-spin" />}
+                  Submit Review
+                </button>
+              </div>
+            </form>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  )
+}
+
+function ReviewsSection({ reviews, projects }: { reviews: ReviewsContent; projects: ProjectItem[] }) {
+  const [modalOpen, setModalOpen] = useState(false)
+  const approvedReviews = reviews.items.filter((item) => item.approved)
+
+  if (!reviews.enabled) return null
+  if (approvedReviews.length === 0 && !reviews.allowPublicSubmission) return null
+
+  return (
+    <section id="reviews" className="bg-white pt-24 pb-8">
+      <div className={container}>
+        <SectionHeading eyebrow={reviews.eyebrow} title={reviews.title} subtitle={reviews.subtitle} />
+
+        {approvedReviews.length > 0 ? (
+          <>
+            <div
+              className={`mt-12 grid grid-cols-1 gap-6 ${
+                approvedReviews.length === 1 ? 'mx-auto max-w-[680px]' : approvedReviews.length === 2 ? 'md:grid-cols-2' : 'md:grid-cols-3'
+              }`}
+            >
+              {approvedReviews.map((review, i) => (
+                <Reveal key={review.id || i} delay={i * 0.06}>
+                  <article className="flex h-full flex-col justify-between rounded-3xl border border-line bg-paper p-7">
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex gap-1" aria-label={`${review.rating} out of 5 stars`}>
+                          {[1, 2, 3, 4, 5].map((star) => (
+                            <Star
+                              key={star}
+                              size={15}
+                              className={star <= review.rating ? 'fill-brand text-brand' : 'text-line'}
+                            />
+                          ))}
+                        </div>
+                        {review.projectTitle && (
+                          <span className="rounded-full border border-line bg-white px-2.5 py-0.5 font-mono text-[10.5px] text-muted">
+                            {review.projectTitle}
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-4 text-[15px] leading-relaxed text-ink">“{review.quote}”</p>
+                    </div>
+
+                    <div className="mt-6 border-t border-line pt-4">
+                      <p className="font-display text-sm font-bold tracking-[-0.01em] text-ink">{review.author}</p>
+                      <p className="font-mono text-xs text-muted">
+                        {[review.role, review.company].filter(Boolean).join(' · ')}
+                      </p>
+                    </div>
+                  </article>
+                </Reveal>
+              ))}
+            </div>
+
+            {reviews.allowPublicSubmission && (
+              <Reveal delay={0.08} className="mt-8 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(true)}
+                  className="inline-flex items-center gap-2 rounded-full border border-line bg-white px-6 py-3 text-sm font-medium text-ink transition-colors hover:border-ink/25 hover:bg-paper"
+                >
+                  <MessageSquarePlus size={16} />
+                  {reviews.ctaLabel}
+                </button>
+              </Reveal>
+            )}
+          </>
+        ) : (
+          <Reveal delay={0.05} className="mt-10">
+            <div className="flex flex-col items-center justify-between gap-4 rounded-3xl border border-line bg-paper p-6 text-center sm:flex-row sm:px-8 sm:text-left">
+              <div>
+                <p className="font-display text-lg font-bold tracking-[-0.02em] text-ink">Worked together recently?</p>
+                <p className="mt-1 text-sm text-body">Share a quick review about your website, web app, or automation project.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalOpen(true)}
+                className="inline-flex shrink-0 items-center gap-2 rounded-full bg-ink px-6 py-3 text-sm font-medium text-white transition-colors hover:bg-brand"
+              >
+                <MessageSquarePlus size={16} />
+                {reviews.ctaLabel}
+              </button>
+            </div>
+          </Reveal>
+        )}
+      </div>
+
+      <ReviewModal open={modalOpen} projects={projects} onClose={() => setModalOpen(false)} />
+    </section>
+  )
+}
+
 /* ------------------------- custom sections ------------------------- */
 
 function CustomSectionBlock({ section }: { section: CustomSection }) {
@@ -1100,6 +1406,7 @@ function PortfolioHome() {
         <Process process={portfolio.process} />
         <Services services={portfolio.services} bookingUrl={bookingUrl} />
         <About about={portfolio.about} />
+        <ReviewsSection reviews={portfolio.reviews} projects={portfolio.projects} />
         {portfolio.customSections.map((section) => (
           <CustomSectionBlock key={section.id} section={section} />
         ))}
