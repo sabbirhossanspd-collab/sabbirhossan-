@@ -1,0 +1,1964 @@
+import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
+import type { Session } from '@supabase/supabase-js'
+import {
+  AlertCircle,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpRight,
+  Check,
+  Database,
+  ImagePlus,
+  Loader2,
+  Lock,
+  LogOut,
+  Pencil,
+  Plus,
+  Save,
+  Trash2,
+  Upload,
+  User,
+  X,
+} from 'lucide-react'
+import {
+  DEFAULT_PORTFOLIO_DATA,
+  createProjectRow,
+  deleteProjectRow,
+  fetchAdminPortfolioState,
+  persistProjectOrder,
+  seedInitialPortfolioData,
+  toProjectPayload,
+  updateProjectRow,
+  uploadPortfolioAsset,
+  upsertSiteContentSection,
+  type AboutContent,
+  type FooterContent,
+  type HeroContent,
+  type ProjectCategory,
+  type ProjectItem,
+  type ServicesContent,
+  type SocialLinkItem,
+  type StackContent,
+} from '../lib/portfolio'
+import { isSupabaseConfigured, supabase } from '../lib/supabase'
+
+type AdminTab = 'Hero & About' | 'Projects' | 'Services & Stack' | 'Footer & Contact'
+
+const ADMIN_TABS: readonly AdminTab[] = ['Hero & About', 'Projects', 'Services & Stack', 'Footer & Contact']
+
+const SERVICE_ICONS = [
+  'LayoutDashboard',
+  'Globe',
+  'Workflow',
+  'Bot',
+  'Database',
+  'Layers',
+  'TrendingUp',
+  'BrainCircuit',
+  'Webhook',
+  'Server',
+  'PenTool',
+  'Braces',
+] as const
+
+const STACK_ICONS = [
+  'Braces',
+  'Atom',
+  'FileCode2',
+  'Wind',
+  'Database',
+  'Triangle',
+  'Workflow',
+  'Network',
+  'Webhook',
+  'Bot',
+  'PenTool',
+  'Github',
+  'Server',
+  'Globe',
+  'Layers',
+] as const
+
+const SOCIAL_PLATFORMS = [
+  { value: 'github', label: 'GitHub' },
+  { value: 'linkedin', label: 'LinkedIn' },
+  { value: 'x', label: 'X (Twitter)' },
+  { value: 'email', label: 'Email' },
+  { value: 'whatsapp', label: 'WhatsApp' },
+  { value: 'youtube', label: 'YouTube' },
+  { value: 'instagram', label: 'Instagram' },
+  { value: 'globe', label: 'Website / Other' },
+] as const
+
+const PROJECT_CATEGORIES: readonly ProjectCategory[] = ['SaaS', 'Web', 'Automation']
+
+const inputClass =
+  'w-full rounded-xl border border-line bg-white px-4 py-2.5 text-sm text-ink placeholder:text-muted/60 transition-colors focus:border-brand focus:outline-none'
+const labelClass = 'mb-1.5 block font-mono text-[11px] tracking-[0.06em] text-muted uppercase'
+const primaryBtnClass =
+  'inline-flex items-center justify-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand disabled:cursor-not-allowed disabled:opacity-50'
+const emeraldBtnClass =
+  'inline-flex items-center justify-center gap-2 rounded-full bg-brand px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50'
+const secondaryBtnClass =
+  'inline-flex items-center justify-center gap-2 rounded-full border border-line bg-white px-4 py-2 text-sm font-medium text-ink transition-colors hover:border-ink/25 hover:bg-paper disabled:cursor-not-allowed disabled:opacity-50'
+
+type ToastState = {
+  id: number
+  type: 'success' | 'error'
+  message: string
+} | null
+
+type ProjectDraft = {
+  id?: string
+  title: string
+  category: ProjectCategory
+  tag: string
+  role: string
+  problem: string
+  solution: string
+  impact: string
+  techStackInput: string
+  liveUrl: string
+  loomUrl: string
+  imageUrl: string
+  sortOrder: number
+}
+
+function emptyProjectDraft(nextOrder: number): ProjectDraft {
+  return {
+    title: '',
+    category: 'Web',
+    tag: 'CLIENT DELIVERY',
+    role: '',
+    problem: '',
+    solution: '',
+    impact: '',
+    techStackInput: '',
+    liveUrl: '',
+    loomUrl: '',
+    imageUrl: '',
+    sortOrder: nextOrder,
+  }
+}
+
+function projectToDraft(project: ProjectItem): ProjectDraft {
+  const category: ProjectCategory =
+    project.category === 'SaaS' || project.category === 'Automation' ? project.category : 'Web'
+  return {
+    id: project.id,
+    title: project.title,
+    category,
+    tag: project.badge,
+    role: project.role,
+    problem: project.problem,
+    solution: project.solution,
+    impact: project.impact,
+    techStackInput: project.chips.join(', '),
+    liveUrl: project.liveUrl ?? '',
+    loomUrl: project.loomUrl,
+    imageUrl: project.imageUrl ?? '',
+    sortOrder: project.sortOrder,
+  }
+}
+
+function AdminMonogram() {
+  return (
+    <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-ink font-display text-[17px] font-extrabold tracking-[-0.04em] text-white">
+      S
+    </span>
+  )
+}
+
+export default function AdminPage() {
+  const [session, setSession] = useState<Session | null>(null)
+  const [authLoading, setAuthLoading] = useState(true)
+
+  // Login form state
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [loginError, setLoginError] = useState('')
+  const [signingIn, setSigningIn] = useState(false)
+
+  // Admin workspace state
+  const [activeTab, setActiveTab] = useState<AdminTab>('Hero & About')
+  const [dataLoading, setDataLoading] = useState(false)
+  const [isSiteContentEmpty, setIsSiteContentEmpty] = useState(false)
+  const [seeding, setSeeding] = useState(false)
+  const [toast, setToast] = useState<ToastState>(null)
+
+  // Editable sections state
+  const [hero, setHero] = useState<HeroContent>(DEFAULT_PORTFOLIO_DATA.hero)
+  const [about, setAbout] = useState<AboutContent>(DEFAULT_PORTFOLIO_DATA.about)
+  const [services, setServices] = useState<ServicesContent>(DEFAULT_PORTFOLIO_DATA.services)
+  const [stack, setStack] = useState<StackContent>(DEFAULT_PORTFOLIO_DATA.stack)
+  const [footer, setFooter] = useState<FooterContent>(DEFAULT_PORTFOLIO_DATA.footer)
+  const [projects, setProjects] = useState<ProjectItem[]>(DEFAULT_PORTFOLIO_DATA.projects)
+
+  // Saving / uploading indicators
+  const [savingHeroAbout, setSavingHeroAbout] = useState(false)
+  const [uploadingHeadshot, setUploadingHeadshot] = useState(false)
+  const [savingServices, setSavingServices] = useState(false)
+  const [savingStack, setSavingStack] = useState(false)
+  const [savingFooter, setSavingFooter] = useState(false)
+
+  // Projects CRUD state
+  const [projectDraft, setProjectDraft] = useState<ProjectDraft | null>(null)
+  const [savingProject, setSavingProject] = useState(false)
+  const [uploadingProjectImage, setUploadingProjectImage] = useState(false)
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [reordering, setReordering] = useState(false)
+
+  const showToast = useCallback((type: 'success' | 'error', message: string) => {
+    const id = Date.now()
+    setToast({ id, type, message })
+    window.setTimeout(() => {
+      setToast((current) => (current?.id === id ? null : current))
+    }, 3600)
+  }, [])
+
+  const loadAdminData = useCallback(async () => {
+    setDataLoading(true)
+    try {
+      const state = await fetchAdminPortfolioState()
+      const normalizedParagraphs = [...state.portfolio.about.paragraphs]
+      while (normalizedParagraphs.length < 3) normalizedParagraphs.push('')
+
+      setHero(state.portfolio.hero)
+      setAbout({ ...state.portfolio.about, paragraphs: normalizedParagraphs })
+      setServices(state.portfolio.services)
+      setStack(state.portfolio.stack)
+      setFooter(state.portfolio.footer)
+      setProjects(state.portfolio.projects)
+      setIsSiteContentEmpty(state.isSiteContentEmpty)
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to load Supabase data.'
+      showToast('error', message)
+    } finally {
+      setDataLoading(false)
+    }
+  }, [showToast])
+
+  useEffect(() => {
+    document.title = 'Admin — Md Sabbir Hossan'
+  }, [])
+
+  useEffect(() => {
+    if (!supabase) {
+      setAuthLoading(false)
+      return
+    }
+
+    let mounted = true
+    supabase.auth.getSession().then(({ data }) => {
+      if (!mounted) return
+      setSession(data.session)
+      setAuthLoading(false)
+    })
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession)
+      setAuthLoading(false)
+    })
+
+    return () => {
+      mounted = false
+      subscription.unsubscribe()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (session) {
+      loadAdminData()
+    }
+  }, [session, loadAdminData])
+
+  const handleLogin = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!supabase) return
+    setLoginError('')
+    setSigningIn(true)
+    try {
+      const { error } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      })
+      if (error) {
+        setLoginError(error.message)
+      }
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : 'Unable to sign in.')
+    } finally {
+      setSigningIn(false)
+    }
+  }
+
+  const handleLogout = async () => {
+    if (!supabase) return
+    await supabase.auth.signOut()
+    setPassword('')
+  }
+
+  const handleSeedInitialData = async () => {
+    setSeeding(true)
+    try {
+      await seedInitialPortfolioData()
+      await loadAdminData()
+      showToast('success', 'Default portfolio content & projects seeded to Supabase.')
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Failed to seed initial data.')
+    } finally {
+      setSeeding(false)
+    }
+  }
+
+  const handleHeadshotUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+
+    setUploadingHeadshot(true)
+    try {
+      const publicUrl = await uploadPortfolioAsset(file, 'headshots')
+      setAbout((prev) => ({ ...prev, headshotUrl: publicUrl }))
+      setFooter((prev) => ({ ...prev, headshotUrl: publicUrl }))
+      showToast('success', 'Headshot uploaded. Click Save Hero & About to publish.')
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Headshot upload failed.')
+    } finally {
+      setUploadingHeadshot(false)
+    }
+  }
+
+  const handleSaveHeroAbout = async (e: FormEvent) => {
+    e.preventDefault()
+    setSavingHeroAbout(true)
+    try {
+      const cleanedAbout: AboutContent = {
+        ...about,
+        paragraphs: about.paragraphs.map((p) => p.trim()).filter(Boolean),
+      }
+      await Promise.all([
+        upsertSiteContentSection('hero', hero),
+        upsertSiteContentSection('about', cleanedAbout),
+      ])
+      setIsSiteContentEmpty(false)
+      showToast('success', 'Hero & About changes saved.')
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Failed to save Hero & About.')
+    } finally {
+      setSavingHeroAbout(false)
+    }
+  }
+
+  const handleProjectImageUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file || !projectDraft) return
+
+    setUploadingProjectImage(true)
+    try {
+      const publicUrl = await uploadPortfolioAsset(file, 'projects')
+      setProjectDraft((prev) => (prev ? { ...prev, imageUrl: publicUrl } : prev))
+      showToast('success', 'Preview image uploaded.')
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Preview image upload failed.')
+    } finally {
+      setUploadingProjectImage(false)
+    }
+  }
+
+  const handleSaveProject = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!projectDraft) return
+    if (!projectDraft.title.trim()) {
+      showToast('error', 'Project title is required.')
+      return
+    }
+
+    setSavingProject(true)
+    try {
+      const chips = projectDraft.techStackInput
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean)
+
+      const payload = toProjectPayload(
+        {
+          title: projectDraft.title,
+          badge: projectDraft.tag,
+          badgeTone: /live|saas|featured/i.test(projectDraft.tag) ? 'brand' : 'neutral',
+          role: projectDraft.role,
+          category: projectDraft.category,
+          tags: [projectDraft.category],
+          problem: projectDraft.problem,
+          solution: projectDraft.solution,
+          impact: projectDraft.impact,
+          videoLabel: 'Watch Walkthrough (Loom)',
+          loomUrl: projectDraft.loomUrl,
+          imageUrl: projectDraft.imageUrl,
+          chips,
+          liveUrl: projectDraft.liveUrl,
+          sortOrder: projectDraft.sortOrder,
+        },
+        projectDraft.sortOrder,
+      )
+
+      if (projectDraft.id) {
+        const updated = await updateProjectRow(projectDraft.id, payload)
+        setProjects((prev) =>
+          prev.map((item) => (item.id === updated.id ? updated : item)).sort((a, b) => a.sortOrder - b.sortOrder),
+        )
+        showToast('success', `Updated "${updated.title}".`)
+      } else {
+        const created = await createProjectRow(payload)
+        setProjects((prev) => [...prev, created].sort((a, b) => a.sortOrder - b.sortOrder))
+        showToast('success', `Added "${created.title}".`)
+      }
+
+      setProjectDraft(null)
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Failed to save project.')
+    } finally {
+      setSavingProject(false)
+    }
+  }
+
+  const handleDeleteProject = async (id: string) => {
+    setDeletingId(id)
+    try {
+      await deleteProjectRow(id)
+      const remaining = projects.filter((p) => p.id !== id).map((p, idx) => ({ ...p, sortOrder: idx + 1 }))
+      setProjects(remaining)
+      if (remaining.length > 0) {
+        await persistProjectOrder(remaining)
+      }
+      setConfirmDeleteId(null)
+      if (projectDraft?.id === id) setProjectDraft(null)
+      showToast('success', 'Project deleted.')
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Failed to delete project.')
+    } finally {
+      setDeletingId(null)
+    }
+  }
+
+  const handleMoveProject = async (index: number, direction: -1 | 1) => {
+    const targetIndex = index + direction
+    if (targetIndex < 0 || targetIndex >= projects.length) return
+
+    const reordered = [...projects]
+    const [moved] = reordered.splice(index, 1)
+    reordered.splice(targetIndex, 0, moved)
+    const withOrder = reordered.map((item, idx) => ({ ...item, sortOrder: idx + 1 }))
+
+    setProjects(withOrder)
+    setReordering(true)
+    try {
+      await persistProjectOrder(withOrder)
+      showToast('success', 'Project order updated.')
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Failed to reorder projects.')
+      loadAdminData()
+    } finally {
+      setReordering(false)
+    }
+  }
+
+  const handleSaveServices = async (e: FormEvent) => {
+    e.preventDefault()
+    setSavingServices(true)
+    try {
+      await upsertSiteContentSection('services', services)
+      setIsSiteContentEmpty(false)
+      showToast('success', 'Services saved.')
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Failed to save services.')
+    } finally {
+      setSavingServices(false)
+    }
+  }
+
+  const handleSaveStack = async (e: FormEvent) => {
+    e.preventDefault()
+    setSavingStack(true)
+    try {
+      await upsertSiteContentSection('stack', stack)
+      setIsSiteContentEmpty(false)
+      showToast('success', 'Tech stack saved.')
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Failed to save tech stack.')
+    } finally {
+      setSavingStack(false)
+    }
+  }
+
+  const handleSaveFooter = async (e: FormEvent) => {
+    e.preventDefault()
+    setSavingFooter(true)
+    try {
+      const cleanedLinks = footer.socialLinks
+        .map((link, idx) => ({
+          ...link,
+          id: link.id || `${link.platform}-${idx}`,
+          label: link.label.trim() || 'Link',
+          url: link.url.trim(),
+        }))
+        .filter((link) => link.url.length > 0)
+
+      const findPlatformUrl = (platform: string, fallback: string) =>
+        cleanedLinks.find((link) => link.platform.toLowerCase() === platform)?.url || fallback
+
+      const payload: FooterContent = {
+        ...footer,
+        socialLinks: cleanedLinks,
+        githubUrl: findPlatformUrl('github', footer.githubUrl),
+        linkedinUrl: findPlatformUrl('linkedin', footer.linkedinUrl),
+        headshotUrl: about.headshotUrl || footer.headshotUrl,
+      }
+
+      await upsertSiteContentSection('footer', payload)
+      setFooter(payload)
+      setIsSiteContentEmpty(false)
+      showToast('success', 'Footer & contact links saved.')
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Failed to save footer & contact links.')
+    } finally {
+      setSavingFooter(false)
+    }
+  }
+
+  if (authLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-paper px-5">
+        <div className="flex items-center gap-3 rounded-full border border-line bg-white px-5 py-3 text-sm font-medium text-ink shadow-sm">
+          <Loader2 size={16} className="animate-spin text-brand" />
+          Checking session...
+        </div>
+      </div>
+    )
+  }
+
+  if (!isSupabaseConfigured || !supabase) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-paper px-5 py-12">
+        <div className="w-full max-w-[480px] rounded-3xl border border-line bg-white p-8 text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-tint text-brand">
+            <Database size={22} />
+          </div>
+          <h1 className="mt-5 text-2xl">Supabase Not Configured</h1>
+          <p className="mt-3 text-sm text-body">
+            Add <code className="rounded bg-paper px-1.5 py-0.5 font-mono text-xs text-ink">VITE_SUPABASE_URL</code> and{' '}
+            <code className="rounded bg-paper px-1.5 py-0.5 font-mono text-xs text-ink">VITE_SUPABASE_ANON_KEY</code> to your{' '}
+            <code className="rounded bg-paper px-1.5 py-0.5 font-mono text-xs text-ink">.env</code> file to enable the Admin Panel.
+          </p>
+          <a href="/" className={`${primaryBtnClass} mt-6`}>
+            View Live Site
+            <ArrowUpRight size={16} />
+          </a>
+        </div>
+      </div>
+    )
+  }
+
+  if (!session) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-paper px-5 py-12">
+        <motion.div
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+          className="w-full max-w-[420px] rounded-3xl border border-line bg-white p-7 md:p-9"
+        >
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <AdminMonogram />
+              <span className="font-display text-lg font-bold tracking-[-0.03em] text-ink">Sabbir.</span>
+            </div>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-tint px-3 py-1 font-mono text-[10.5px] tracking-[0.06em] text-brand-deep uppercase">
+              <Lock size={11} />
+              Admin
+            </span>
+          </div>
+
+          <h1 className="mt-7 text-[26px] leading-tight">Sign in to Admin</h1>
+          <p className="mt-2 text-sm text-body">Enter your Supabase admin email and password to manage portfolio content.</p>
+
+          <form onSubmit={handleLogin} className="mt-6 space-y-4">
+            <div>
+              <label htmlFor="admin-email" className={labelClass}>
+                Email
+              </label>
+              <input
+                id="admin-email"
+                type="email"
+                required
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@domain.com"
+                className={inputClass}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="admin-password" className={labelClass}>
+                Password
+              </label>
+              <input
+                id="admin-password"
+                type="password"
+                required
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••••••"
+                className={inputClass}
+              />
+            </div>
+
+            {loginError && (
+              <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
+                <AlertCircle size={15} className="mt-0.5 shrink-0" />
+                <span>{loginError}</span>
+              </div>
+            )}
+
+            <button type="submit" disabled={signingIn} className={`${primaryBtnClass} w-full py-3`}>
+              {signingIn ? (
+                <>
+                  <Loader2 size={16} className="animate-spin" />
+                  Signing in...
+                </>
+              ) : (
+                'Sign In'
+              )}
+            </button>
+          </form>
+
+          <div className="mt-6 border-t border-line pt-4 text-center">
+            <a href="/" className="inline-flex items-center gap-1 text-xs font-medium text-muted transition-colors hover:text-ink">
+              View Live Site
+              <ArrowUpRight size={13} />
+            </a>
+          </div>
+        </motion.div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="min-h-screen bg-paper pb-20">
+      {/* Sticky Top Bar */}
+      <header className="sticky top-0 z-40 border-b border-line bg-white/90 backdrop-blur-md">
+        <div className="mx-auto flex h-[76px] w-full max-w-[1188px] items-center justify-between gap-4 px-5 md:px-6">
+          <div className="flex items-center gap-3">
+            <AdminMonogram />
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="font-display text-lg font-bold tracking-[-0.03em] text-ink">Portfolio Admin</span>
+                <span className="hidden rounded-full bg-brand-tint px-2.5 py-0.5 font-mono text-[10px] tracking-[0.06em] text-brand-deep uppercase sm:inline-block">
+                  Live CMS
+                </span>
+              </div>
+              <p className="hidden font-mono text-[11px] text-muted sm:block">{session.user.email}</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <a href="/" target="_blank" rel="noreferrer" className={secondaryBtnClass}>
+              <span className="hidden sm:inline">View Live Site</span>
+              <span className="sm:hidden">Live Site</span>
+              <ArrowUpRight size={15} />
+            </a>
+            <button type="button" onClick={handleLogout} className={secondaryBtnClass}>
+              <LogOut size={15} />
+              <span className="hidden sm:inline">Logout</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto w-full max-w-[1188px] px-5 pt-8 md:px-6 md:pt-10">
+        {/* One-click Seed Initial Data banner (visible only when site_content is empty) */}
+        <AnimatePresence>
+          {isSiteContentEmpty && (
+            <motion.div
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              className="mb-8 flex flex-col items-start justify-between gap-4 rounded-3xl border border-brand/25 bg-brand-tint p-6 sm:flex-row sm:items-center"
+            >
+              <div>
+                <p className="font-mono text-[11px] tracking-[0.1em] text-brand-deep uppercase">First-Time Setup</p>
+                <h2 className="mt-1 text-xl text-ink">Your database is empty</h2>
+                <p className="mt-1 max-w-[640px] text-sm text-brand-deep/80">
+                  Push the default Hero, Services, Stack, About, Footer content and 2 starter projects into Supabase so you can edit them right away.
+                </p>
+              </div>
+              <button type="button" onClick={handleSeedInitialData} disabled={seeding} className={`${emeraldBtnClass} shrink-0`}>
+                {seeding ? (
+                  <>
+                    <Loader2 size={16} className="animate-spin" />
+                    Seeding...
+                  </>
+                ) : (
+                  <>
+                    <Database size={16} />
+                    Seed Initial Data
+                  </>
+                )}
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* 4 Admin Tabs */}
+        <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
+          <div className="inline-flex max-w-full flex-wrap gap-1 rounded-full border border-line bg-white p-1 shadow-[0_1px_2px_rgba(17,22,20,0.04)]">
+            {ADMIN_TABS.map((tab) => {
+              const isActive = tab === activeTab
+              return (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => setActiveTab(tab)}
+                  className={`relative rounded-full px-4 py-2 text-sm font-medium transition-colors ${
+                    isActive ? 'text-white' : 'text-body hover:text-ink'
+                  }`}
+                >
+                  {isActive && (
+                    <motion.span
+                      layoutId="admin-tab"
+                      className="absolute inset-0 rounded-full bg-ink"
+                      transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                    />
+                  )}
+                  <span className="relative">{tab}</span>
+                </button>
+              )
+            })}
+          </div>
+
+          {dataLoading && (
+            <span className="inline-flex items-center gap-2 font-mono text-xs text-muted">
+              <Loader2 size={14} className="animate-spin text-brand" />
+              Syncing with Supabase...
+            </span>
+          )}
+        </div>
+
+        {/* Tab 1: Hero & About */}
+        {activeTab === 'Hero & About' && (
+          <form onSubmit={handleSaveHeroAbout} className="mt-8 space-y-6">
+            <section className="rounded-3xl border border-line bg-white p-6 md:p-8">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-5">
+                <div>
+                  <p className="font-mono text-xs tracking-[0.1em] text-brand uppercase">Section 01</p>
+                  <h2 className="mt-1 text-2xl">Hero Section</h2>
+                </div>
+                <button type="submit" disabled={savingHeroAbout} className={primaryBtnClass}>
+                  {savingHeroAbout ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
+                  Save Hero &amp; About
+                </button>
+              </div>
+
+              <div className="mt-6 grid grid-cols-1 gap-5 md:grid-cols-2">
+                <div className="md:col-span-2">
+                  <label className={labelClass}>Eyebrow Badge</label>
+                  <input
+                    type="text"
+                    value={hero.eyebrow}
+                    onChange={(e) => setHero((prev) => ({ ...prev, eyebrow: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
+
+                <div className="md:col-span-2">
+                  <label className={labelClass}>Headline</label>
+                  <textarea
+                    rows={2}
+                    value={hero.headline}
+                    onChange={(e) => setHero((prev) => ({ ...prev, headline: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
+
+                <div className="md:col-span-2">
+                  <label className={labelClass}>Subheadline</label>
+                  <textarea
+                    rows={3}
+                    value={hero.subtitle}
+                    onChange={(e) => setHero((prev) => ({ ...prev, subtitle: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
+
+                <div>
+                  <label className={labelClass}>Subheadline Bold Highlight (Optional)</label>
+                  <input
+                    type="text"
+                    value={hero.subtitleHighlight}
+                    onChange={(e) => setHero((prev) => ({ ...prev, subtitleHighlight: e.target.value }))}
+                    placeholder="e.g. business-first mindset"
+                    className={inputClass}
+                  />
+                </div>
+
+                <div>
+                  <label className={labelClass}>Location / Tagline</label>
+                  <input
+                    type="text"
+                    value={hero.locationText}
+                    onChange={(e) => setHero((prev) => ({ ...prev, locationText: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
+
+                <div>
+                  <label className={labelClass}>Primary CTA Label</label>
+                  <input
+                    type="text"
+                    value={hero.primaryCtaText}
+                    onChange={(e) => setHero((prev) => ({ ...prev, primaryCtaText: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
+
+                <div>
+                  <label className={labelClass}>Primary CTA Link (Booking URL)</label>
+                  <input
+                    type="url"
+                    value={hero.bookingUrl}
+                    onChange={(e) => setHero((prev) => ({ ...prev, bookingUrl: e.target.value }))}
+                    placeholder="https://cal.com/..."
+                    className={inputClass}
+                  />
+                </div>
+
+                <div>
+                  <label className={labelClass}>Secondary CTA Label</label>
+                  <input
+                    type="text"
+                    value={hero.secondaryCtaText}
+                    onChange={(e) => setHero((prev) => ({ ...prev, secondaryCtaText: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
+
+                <div>
+                  <label className={labelClass}>Secondary CTA Link</label>
+                  <input
+                    type="text"
+                    value={hero.secondaryCtaUrl}
+                    onChange={(e) => setHero((prev) => ({ ...prev, secondaryCtaUrl: e.target.value }))}
+                    placeholder="#work"
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+            </section>
+
+            <section className="rounded-3xl border border-line bg-white p-6 md:p-8">
+              <div className="border-b border-line pb-5">
+                <p className="font-mono text-xs tracking-[0.1em] text-brand uppercase">Section 02</p>
+                <h2 className="mt-1 text-2xl">About &amp; Headshot</h2>
+              </div>
+
+              <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-[1.5fr_1fr]">
+                <div className="space-y-5">
+                  <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                    <div>
+                      <label className={labelClass}>Eyebrow</label>
+                      <input
+                        type="text"
+                        value={about.eyebrow}
+                        onChange={(e) => setAbout((prev) => ({ ...prev, eyebrow: e.target.value }))}
+                        className={inputClass}
+                      />
+                    </div>
+                    <div>
+                      <label className={labelClass}>Portrait Caption</label>
+                      <input
+                        type="text"
+                        value={about.caption}
+                        onChange={(e) => setAbout((prev) => ({ ...prev, caption: e.target.value }))}
+                        className={inputClass}
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className={labelClass}>About Heading</label>
+                    <input
+                      type="text"
+                      value={about.title}
+                      onChange={(e) => setAbout((prev) => ({ ...prev, title: e.target.value }))}
+                      className={inputClass}
+                    />
+                  </div>
+
+                  {[0, 1, 2].map((idx) => (
+                    <div key={idx}>
+                      <label className={labelClass}>Bio Paragraph {idx + 1}</label>
+                      <textarea
+                        rows={3}
+                        value={about.paragraphs[idx] ?? ''}
+                        onChange={(e) => {
+                          const next = [...about.paragraphs]
+                          next[idx] = e.target.value
+                          setAbout((prev) => ({ ...prev, paragraphs: next }))
+                        }}
+                        className={inputClass}
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                <div>
+                  <label className={labelClass}>Headshot Image (`portfolio-assets`)</label>
+                  <div className="rounded-2xl border border-line bg-paper p-4">
+                    <div className="relative aspect-[4/5] w-full overflow-hidden rounded-xl border border-line bg-[#EFEDE8]">
+                      {about.headshotUrl ? (
+                        <img src={about.headshotUrl} alt={about.headshotAlt} className="h-full w-full object-cover" />
+                      ) : (
+                        <div className="flex h-full w-full flex-col items-center justify-end">
+                          <User size={132} strokeWidth={1} className="-mb-4 text-[#D9D6CF]" />
+                          <span className="absolute top-3 left-3 rounded-full bg-white/85 px-2.5 py-1 font-mono text-[10px] text-muted">
+                            No headshot uploaded
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      <label className={`${secondaryBtnClass} cursor-pointer`}>
+                        {uploadingHeadshot ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
+                        {uploadingHeadshot ? 'Uploading...' : 'Upload Headshot'}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          disabled={uploadingHeadshot}
+                          onChange={handleHeadshotUpload}
+                          className="sr-only"
+                        />
+                      </label>
+                      {about.headshotUrl && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAbout((prev) => ({ ...prev, headshotUrl: '' }))
+                            setFooter((prev) => ({ ...prev, headshotUrl: '' }))
+                          }}
+                          className={secondaryBtnClass}
+                        >
+                          <X size={14} />
+                          Clear
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="mt-3">
+                      <label className={labelClass}>Or Image URL</label>
+                      <input
+                        type="url"
+                        value={about.headshotUrl}
+                        onChange={(e) => {
+                          const url = e.target.value
+                          setAbout((prev) => ({ ...prev, headshotUrl: url }))
+                          setFooter((prev) => ({ ...prev, headshotUrl: url }))
+                        }}
+                        placeholder="https://..."
+                        className={inputClass}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-6 flex justify-end border-t border-line pt-5">
+                <button type="submit" disabled={savingHeroAbout} className={primaryBtnClass}>
+                  {savingHeroAbout ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
+                  Save Hero &amp; About
+                </button>
+              </div>
+            </section>
+          </form>
+        )}
+
+        {/* Tab 2: Projects (Full CRUD) */}
+        {activeTab === 'Projects' && (
+          <div className="mt-8 space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-line bg-white p-6 md:p-8">
+              <div>
+                <p className="font-mono text-xs tracking-[0.1em] text-brand uppercase">Case Studies</p>
+                <h2 className="mt-1 text-2xl">Projects ({projects.length})</h2>
+                <p className="mt-1 text-sm text-body">Ordered by sort order on your public portfolio.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setProjectDraft(emptyProjectDraft(projects.length + 1))}
+                className={primaryBtnClass}
+              >
+                <Plus size={16} />
+                Add Project
+              </button>
+            </div>
+
+            <AnimatePresence>
+              {projectDraft && (
+                <motion.form
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  onSubmit={handleSaveProject}
+                  className="rounded-3xl border border-brand/30 bg-white p-6 shadow-sm md:p-8"
+                >
+                  <div className="flex items-center justify-between gap-4 border-b border-line pb-4">
+                    <h3 className="text-xl">{projectDraft.id ? `Edit: ${projectDraft.title}` : 'New Project'}</h3>
+                    <button
+                      type="button"
+                      onClick={() => setProjectDraft(null)}
+                      aria-label="Close editor"
+                      className="flex h-9 w-9 items-center justify-center rounded-full border border-line text-ink hover:bg-paper"
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+
+                  <div className="mt-6 grid grid-cols-1 gap-5 md:grid-cols-2">
+                    <div>
+                      <label className={labelClass}>Title *</label>
+                      <input
+                        type="text"
+                        required
+                        value={projectDraft.title}
+                        onChange={(e) => setProjectDraft((prev) => (prev ? { ...prev, title: e.target.value } : prev))}
+                        placeholder="TrueMargin Hub"
+                        className={inputClass}
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-4">
+                      <div>
+                        <label className={labelClass}>Category</label>
+                        <select
+                          value={projectDraft.category}
+                          onChange={(e) =>
+                            setProjectDraft((prev) =>
+                              prev ? { ...prev, category: e.target.value as ProjectCategory } : prev,
+                            )
+                          }
+                          className={inputClass}
+                        >
+                          {PROJECT_CATEGORIES.map((cat) => (
+                            <option key={cat} value={cat}>
+                              {cat}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className={labelClass}>Sort Order</label>
+                        <input
+                          type="number"
+                          min={1}
+                          value={projectDraft.sortOrder}
+                          onChange={(e) =>
+                            setProjectDraft((prev) =>
+                              prev ? { ...prev, sortOrder: Number(e.target.value) || 1 } : prev,
+                            )
+                          }
+                          className={inputClass}
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className={labelClass}>Tag / Status Badge</label>
+                      <input
+                        type="text"
+                        value={projectDraft.tag}
+                        onChange={(e) => setProjectDraft((prev) => (prev ? { ...prev, tag: e.target.value } : prev))}
+                        placeholder="LIVE SAAS PRODUCT"
+                        className={inputClass}
+                      />
+                    </div>
+
+                    <div>
+                      <label className={labelClass}>Role</label>
+                      <input
+                        type="text"
+                        value={projectDraft.role}
+                        onChange={(e) => setProjectDraft((prev) => (prev ? { ...prev, role: e.target.value } : prev))}
+                        placeholder="Founder & Full-Stack Developer"
+                        className={inputClass}
+                      />
+                    </div>
+
+                    <div className="md:col-span-2">
+                      <label className={labelClass}>Problem</label>
+                      <textarea
+                        rows={2}
+                        value={projectDraft.problem}
+                        onChange={(e) => setProjectDraft((prev) => (prev ? { ...prev, problem: e.target.value } : prev))}
+                        className={inputClass}
+                      />
+                    </div>
+
+                    <div className="md:col-span-2">
+                      <label className={labelClass}>Solution</label>
+                      <textarea
+                        rows={2}
+                        value={projectDraft.solution}
+                        onChange={(e) => setProjectDraft((prev) => (prev ? { ...prev, solution: e.target.value } : prev))}
+                        className={inputClass}
+                      />
+                    </div>
+
+                    <div className="md:col-span-2">
+                      <label className={labelClass}>Impact</label>
+                      <textarea
+                        rows={2}
+                        value={projectDraft.impact}
+                        onChange={(e) => setProjectDraft((prev) => (prev ? { ...prev, impact: e.target.value } : prev))}
+                        className={inputClass}
+                      />
+                    </div>
+
+                    <div className="md:col-span-2">
+                      <label className={labelClass}>Tech Stack (Comma-Separated)</label>
+                      <input
+                        type="text"
+                        value={projectDraft.techStackInput}
+                        onChange={(e) =>
+                          setProjectDraft((prev) => (prev ? { ...prev, techStackInput: e.target.value } : prev))
+                        }
+                        placeholder="Next.js, React, Supabase, Vercel"
+                        className={inputClass}
+                      />
+                    </div>
+
+                    <div>
+                      <label className={labelClass}>Live URL</label>
+                      <input
+                        type="url"
+                        value={projectDraft.liveUrl}
+                        onChange={(e) => setProjectDraft((prev) => (prev ? { ...prev, liveUrl: e.target.value } : prev))}
+                        placeholder="https://..."
+                        className={inputClass}
+                      />
+                    </div>
+
+                    <div>
+                      <label className={labelClass}>Loom Walkthrough URL</label>
+                      <input
+                        type="url"
+                        value={projectDraft.loomUrl}
+                        onChange={(e) => setProjectDraft((prev) => (prev ? { ...prev, loomUrl: e.target.value } : prev))}
+                        placeholder="https://www.loom.com/share/..."
+                        className={inputClass}
+                      />
+                    </div>
+
+                    <div className="md:col-span-2">
+                      <label className={labelClass}>Project Preview Image (`portfolio-assets`)</label>
+                      <div className="flex flex-col gap-4 rounded-2xl border border-line bg-paper p-4 sm:flex-row sm:items-center">
+                        <div className="aspect-[16/10] w-full shrink-0 overflow-hidden rounded-xl border border-line bg-white sm:w-44">
+                          {projectDraft.imageUrl ? (
+                            <img src={projectDraft.imageUrl} alt={projectDraft.title || 'Preview'} className="h-full w-full object-cover" />
+                          ) : (
+                            <div className="flex h-full w-full flex-col items-center justify-center gap-1 text-muted">
+                              <ImagePlus size={20} />
+                              <span className="font-mono text-[10px]">Default mockup</span>
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex-1 space-y-3">
+                          <div className="flex flex-wrap gap-2">
+                            <label className={`${secondaryBtnClass} cursor-pointer`}>
+                              {uploadingProjectImage ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
+                              {uploadingProjectImage ? 'Uploading...' : 'Upload Preview Image'}
+                              <input
+                                type="file"
+                                accept="image/*"
+                                disabled={uploadingProjectImage}
+                                onChange={handleProjectImageUpload}
+                                className="sr-only"
+                              />
+                            </label>
+                            {projectDraft.imageUrl && (
+                              <button
+                                type="button"
+                                onClick={() => setProjectDraft((prev) => (prev ? { ...prev, imageUrl: '' } : prev))}
+                                className={secondaryBtnClass}
+                              >
+                                <X size={14} />
+                                Clear
+                              </button>
+                            )}
+                          </div>
+                          <input
+                            type="url"
+                            value={projectDraft.imageUrl}
+                            onChange={(e) => setProjectDraft((prev) => (prev ? { ...prev, imageUrl: e.target.value } : prev))}
+                            placeholder="Or paste image URL (https://...)"
+                            className={inputClass}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-6 flex flex-wrap justify-end gap-3 border-t border-line pt-5">
+                    <button type="button" onClick={() => setProjectDraft(null)} className={secondaryBtnClass}>
+                      Cancel
+                    </button>
+                    <button type="submit" disabled={savingProject} className={primaryBtnClass}>
+                      {savingProject ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
+                      {projectDraft.id ? 'Update Project' : 'Create Project'}
+                    </button>
+                  </div>
+                </motion.form>
+              )}
+            </AnimatePresence>
+
+            {projects.length === 0 ? (
+              <div className="rounded-3xl border border-dashed border-line bg-white p-12 text-center">
+                <p className="font-display text-lg text-ink">No projects in Supabase yet</p>
+                <p className="mt-1 text-sm text-muted">Click "Add Project" above or use "Seed Initial Data" to get started.</p>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {projects.map((project, index) => (
+                  <div
+                    key={project.id}
+                    className="flex flex-col justify-between gap-5 rounded-3xl border border-line bg-white p-6 md:flex-row md:items-center"
+                  >
+                    <div className="flex items-start gap-4">
+                      <div className="hidden aspect-[16/10] w-28 shrink-0 overflow-hidden rounded-xl border border-line bg-paper sm:block">
+                        {project.imageUrl ? (
+                          <img src={project.imageUrl} alt={project.title} className="h-full w-full object-cover" />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center font-mono text-[10px] text-muted">
+                            #{project.sortOrder}
+                          </div>
+                        )}
+                      </div>
+
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs text-muted">#{index + 1}</span>
+                          <h3 className="text-lg">{project.title}</h3>
+                          <span className="rounded-full bg-brand-tint px-2.5 py-0.5 font-mono text-[10px] tracking-[0.05em] text-brand-deep">
+                            {project.badge}
+                          </span>
+                          <span className="rounded-full border border-line bg-paper px-2.5 py-0.5 font-mono text-[10px] text-body">
+                            {project.category}
+                          </span>
+                        </div>
+                        <p className="mt-1 font-mono text-xs text-muted">{project.role}</p>
+                        {project.chips.length > 0 && (
+                          <div className="mt-2.5 flex flex-wrap gap-1.5">
+                            {project.chips.map((chip) => (
+                              <span
+                                key={chip}
+                                className="rounded-full border border-line bg-paper px-2 py-0.5 font-mono text-[10.5px] text-body"
+                              >
+                                {chip}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={reordering || index === 0}
+                        onClick={() => handleMoveProject(index, -1)}
+                        aria-label={`Move ${project.title} up`}
+                        className="flex h-9 w-9 items-center justify-center rounded-full border border-line bg-white text-ink transition-colors hover:bg-paper disabled:opacity-35"
+                      >
+                        <ArrowUp size={15} />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={reordering || index === projects.length - 1}
+                        onClick={() => handleMoveProject(index, 1)}
+                        aria-label={`Move ${project.title} down`}
+                        className="flex h-9 w-9 items-center justify-center rounded-full border border-line bg-white text-ink transition-colors hover:bg-paper disabled:opacity-35"
+                      >
+                        <ArrowDown size={15} />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setProjectDraft(projectToDraft(project))}
+                        className={secondaryBtnClass}
+                      >
+                        <Pencil size={14} />
+                        Edit
+                      </button>
+
+                      {confirmDeleteId === project.id ? (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={deletingId === project.id}
+                            onClick={() => handleDeleteProject(project.id)}
+                            className="inline-flex items-center gap-1.5 rounded-full bg-red-600 px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-red-700 disabled:opacity-50"
+                          >
+                            {deletingId === project.id ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
+                            Confirm
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="rounded-full border border-line bg-white px-3 py-2 text-xs font-medium text-ink hover:bg-paper"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(project.id)}
+                          aria-label={`Delete ${project.title}`}
+                          className="flex h-9 w-9 items-center justify-center rounded-full border border-line bg-white text-muted transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Tab 3: Services & Stack */}
+        {activeTab === 'Services & Stack' && (
+          <div className="mt-8 space-y-6">
+            <form onSubmit={handleSaveServices} className="rounded-3xl border border-line bg-white p-6 md:p-8">
+              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line pb-5">
+                <div>
+                  <p className="font-mono text-xs tracking-[0.1em] text-brand uppercase">Services</p>
+                  <h2 className="mt-1 text-2xl">Service Cards</h2>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setServices((prev) => ({
+                        ...prev,
+                        items: [
+                          ...prev.items,
+                          { icon: 'LayoutDashboard', title: 'New Service', body: '', tag: 'Custom Scope' },
+                        ],
+                      }))
+                    }
+                    className={secondaryBtnClass}
+                  >
+                    <Plus size={15} />
+                    Add Service
+                  </button>
+                  <button type="submit" disabled={savingServices} className={primaryBtnClass}>
+                    {savingServices ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
+                    Save Services
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-3">
+                <div>
+                  <label className={labelClass}>Section Eyebrow</label>
+                  <input
+                    type="text"
+                    value={services.eyebrow}
+                    onChange={(e) => setServices((prev) => ({ ...prev, eyebrow: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Section Title</label>
+                  <input
+                    type="text"
+                    value={services.title}
+                    onChange={(e) => setServices((prev) => ({ ...prev, title: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Section Subtitle</label>
+                  <input
+                    type="text"
+                    value={services.subtitle}
+                    onChange={(e) => setServices((prev) => ({ ...prev, subtitle: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+
+              <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-3">
+                {services.items.map((item, idx) => (
+                  <div key={idx} className="flex flex-col justify-between rounded-2xl border border-line bg-paper p-5">
+                    <div className="space-y-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[11px] text-muted uppercase">Service {idx + 1}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setServices((prev) => ({
+                              ...prev,
+                              items: prev.items.filter((_, i) => i !== idx),
+                            }))
+                          }
+                          aria-label="Remove service"
+                          className="flex h-8 w-8 items-center justify-center rounded-full border border-line bg-white text-muted hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+
+                      <div>
+                        <label className={labelClass}>Icon</label>
+                        <select
+                          value={item.icon}
+                          onChange={(e) =>
+                            setServices((prev) => ({
+                              ...prev,
+                              items: prev.items.map((s, i) => (i === idx ? { ...s, icon: e.target.value } : s)),
+                            }))
+                          }
+                          className={inputClass}
+                        >
+                          {SERVICE_ICONS.map((iconName) => (
+                            <option key={iconName} value={iconName}>
+                              {iconName}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className={labelClass}>Title</label>
+                        <input
+                          type="text"
+                          value={item.title}
+                          onChange={(e) =>
+                            setServices((prev) => ({
+                              ...prev,
+                              items: prev.items.map((s, i) => (i === idx ? { ...s, title: e.target.value } : s)),
+                            }))
+                          }
+                          className={inputClass}
+                        />
+                      </div>
+
+                      <div>
+                        <label className={labelClass}>Description</label>
+                        <textarea
+                          rows={3}
+                          value={item.body}
+                          onChange={(e) =>
+                            setServices((prev) => ({
+                              ...prev,
+                              items: prev.items.map((s, i) => (i === idx ? { ...s, body: e.target.value } : s)),
+                            }))
+                          }
+                          className={inputClass}
+                        />
+                      </div>
+
+                      <div>
+                        <label className={labelClass}>Pricing / Scope Tag</label>
+                        <input
+                          type="text"
+                          value={item.tag}
+                          onChange={(e) =>
+                            setServices((prev) => ({
+                              ...prev,
+                              items: prev.items.map((s, i) => (i === idx ? { ...s, tag: e.target.value } : s)),
+                            }))
+                          }
+                          className={inputClass}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </form>
+
+            <form onSubmit={handleSaveStack} className="rounded-3xl border border-line bg-white p-6 md:p-8">
+              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line pb-5">
+                <div>
+                  <p className="font-mono text-xs tracking-[0.1em] text-brand uppercase">Tools &amp; Stack</p>
+                  <h2 className="mt-1 text-2xl">Tech Stack Items</h2>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setStack((prev) => ({
+                        ...prev,
+                        groups: [...prev.groups, { category: 'New Category', items: [] }],
+                      }))
+                    }
+                    className={secondaryBtnClass}
+                  >
+                    <Plus size={15} />
+                    Add Category
+                  </button>
+                  <button type="submit" disabled={savingStack} className={primaryBtnClass}>
+                    {savingStack ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
+                    Save Tech Stack
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div>
+                  <label className={labelClass}>Section Eyebrow</label>
+                  <input
+                    type="text"
+                    value={stack.eyebrow}
+                    onChange={(e) => setStack((prev) => ({ ...prev, eyebrow: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Section Title</label>
+                  <input
+                    type="text"
+                    value={stack.title}
+                    onChange={(e) => setStack((prev) => ({ ...prev, title: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+
+              <div className="mt-6 space-y-5">
+                {stack.groups.map((group, groupIdx) => (
+                  <div key={groupIdx} className="rounded-2xl border border-line bg-paper p-5">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex-1 sm:max-w-xs">
+                        <label className={labelClass}>Category Tab Name</label>
+                        <input
+                          type="text"
+                          value={group.category}
+                          onChange={(e) =>
+                            setStack((prev) => ({
+                              ...prev,
+                              groups: prev.groups.map((g, gi) =>
+                                gi === groupIdx ? { ...g, category: e.target.value } : g,
+                              ),
+                            }))
+                          }
+                          className={inputClass}
+                        />
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setStack((prev) => ({
+                              ...prev,
+                              groups: prev.groups.map((g, gi) =>
+                                gi === groupIdx ? { ...g, items: [...g.items, { name: 'New Tool', icon: 'Braces' }] } : g,
+                              ),
+                            }))
+                          }
+                          className={secondaryBtnClass}
+                        >
+                          <Plus size={14} />
+                          Add Tech Item
+                        </button>
+                        {stack.groups.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setStack((prev) => ({
+                                ...prev,
+                                groups: prev.groups.filter((_, gi) => gi !== groupIdx),
+                              }))
+                            }
+                            aria-label={`Remove ${group.category}`}
+                            className="flex h-9 w-9 items-center justify-center rounded-full border border-line bg-white text-muted hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                      {group.items.map((tech, itemIdx) => (
+                        <div key={itemIdx} className="flex items-end gap-2 rounded-xl border border-line bg-white p-3">
+                          <div className="flex-1 space-y-2">
+                            <div>
+                              <label className={labelClass}>Name</label>
+                              <input
+                                type="text"
+                                value={tech.name}
+                                onChange={(e) =>
+                                  setStack((prev) => ({
+                                    ...prev,
+                                    groups: prev.groups.map((g, gi) =>
+                                      gi === groupIdx
+                                        ? {
+                                            ...g,
+                                            items: g.items.map((it, ii) =>
+                                              ii === itemIdx ? { ...it, name: e.target.value } : it,
+                                            ),
+                                          }
+                                        : g,
+                                    ),
+                                  }))
+                                }
+                                className={inputClass}
+                              />
+                            </div>
+                            <div>
+                              <label className={labelClass}>Icon</label>
+                              <select
+                                value={tech.icon}
+                                onChange={(e) =>
+                                  setStack((prev) => ({
+                                    ...prev,
+                                    groups: prev.groups.map((g, gi) =>
+                                      gi === groupIdx
+                                        ? {
+                                            ...g,
+                                            items: g.items.map((it, ii) =>
+                                              ii === itemIdx ? { ...it, icon: e.target.value } : it,
+                                            ),
+                                          }
+                                        : g,
+                                    ),
+                                  }))
+                                }
+                                className={inputClass}
+                              >
+                                {STACK_ICONS.map((iconName) => (
+                                  <option key={iconName} value={iconName}>
+                                    {iconName}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setStack((prev) => ({
+                                ...prev,
+                                groups: prev.groups.map((g, gi) =>
+                                  gi === groupIdx
+                                    ? { ...g, items: g.items.filter((_, ii) => ii !== itemIdx) }
+                                    : g,
+                                ),
+                              }))
+                            }
+                            aria-label={`Delete ${tech.name}`}
+                            className="mb-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-line text-muted hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </form>
+          </div>
+        )}
+
+        {/* Tab 4: Footer & Contact Links */}
+        {activeTab === 'Footer & Contact' && (
+          <form onSubmit={handleSaveFooter} className="mt-8 space-y-6">
+            <section className="rounded-3xl border border-line bg-white p-6 md:p-8">
+              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line pb-5">
+                <div>
+                  <p className="font-mono text-xs tracking-[0.1em] text-brand uppercase">Footer &amp; Contact</p>
+                  <h2 className="mt-1 text-2xl">CTA &amp; Direct Channels</h2>
+                </div>
+                <button type="submit" disabled={savingFooter} className={primaryBtnClass}>
+                  {savingFooter ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
+                  Save Footer &amp; Contact
+                </button>
+              </div>
+
+              <div className="mt-6 grid grid-cols-1 gap-5 md:grid-cols-2">
+                <div>
+                  <label className={labelClass}>Eyebrow</label>
+                  <input
+                    type="text"
+                    value={footer.eyebrow}
+                    onChange={(e) => setFooter((prev) => ({ ...prev, eyebrow: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
+
+                <div>
+                  <label className={labelClass}>Navbar CTA Label</label>
+                  <input
+                    type="text"
+                    value={footer.navCtaText}
+                    onChange={(e) => setFooter((prev) => ({ ...prev, navCtaText: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
+
+                <div className="md:col-span-2">
+                  <label className={labelClass}>CTA Headline</label>
+                  <input
+                    type="text"
+                    value={footer.title}
+                    onChange={(e) => setFooter((prev) => ({ ...prev, title: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
+
+                <div className="md:col-span-2">
+                  <label className={labelClass}>CTA Subtext</label>
+                  <textarea
+                    rows={2}
+                    value={footer.subtitle}
+                    onChange={(e) => setFooter((prev) => ({ ...prev, subtitle: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
+
+                <div>
+                  <label className={labelClass}>Booking CTA Label</label>
+                  <input
+                    type="text"
+                    value={footer.bookingCtaText}
+                    onChange={(e) => setFooter((prev) => ({ ...prev, bookingCtaText: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
+
+                <div>
+                  <label className={labelClass}>Booking URL</label>
+                  <input
+                    type="url"
+                    value={footer.bookingUrl}
+                    onChange={(e) => setFooter((prev) => ({ ...prev, bookingUrl: e.target.value }))}
+                    placeholder="https://cal.com/..."
+                    className={inputClass}
+                  />
+                </div>
+
+                <div>
+                  <label className={labelClass}>WhatsApp Button Label</label>
+                  <input
+                    type="text"
+                    value={footer.whatsappCtaText}
+                    onChange={(e) => setFooter((prev) => ({ ...prev, whatsappCtaText: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
+
+                <div>
+                  <label className={labelClass}>WhatsApp URL</label>
+                  <input
+                    type="url"
+                    value={footer.whatsappUrl}
+                    onChange={(e) => setFooter((prev) => ({ ...prev, whatsappUrl: e.target.value }))}
+                    placeholder="https://wa.me/..."
+                    className={inputClass}
+                  />
+                </div>
+
+                <div>
+                  <label className={labelClass}>Direct Email</label>
+                  <input
+                    type="email"
+                    value={footer.email}
+                    onChange={(e) => setFooter((prev) => ({ ...prev, email: e.target.value }))}
+                    placeholder="hello@your-domain.com"
+                    className={inputClass}
+                  />
+                </div>
+
+                <div>
+                  <label className={labelClass}>Copy Email Button Label</label>
+                  <input
+                    type="text"
+                    value={footer.copyEmailText}
+                    onChange={(e) => setFooter((prev) => ({ ...prev, copyEmailText: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
+
+                <div className="md:col-span-2">
+                  <label className={labelClass}>Copyright Text</label>
+                  <input
+                    type="text"
+                    value={footer.copyright}
+                    onChange={(e) => setFooter((prev) => ({ ...prev, copyright: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+            </section>
+
+            <section className="rounded-3xl border border-line bg-white p-6 md:p-8">
+              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line pb-5">
+                <div>
+                  <p className="font-mono text-xs tracking-[0.1em] text-brand uppercase">Social Profiles</p>
+                  <h2 className="mt-1 text-2xl">Dynamic Social Links</h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFooter((prev) => ({
+                      ...prev,
+                      socialLinks: [
+                        ...prev.socialLinks,
+                        { id: `social-${Date.now()}`, label: 'X', platform: 'x', url: 'https://x.com/' },
+                      ],
+                    }))
+                  }
+                  className={secondaryBtnClass}
+                >
+                  <Plus size={15} />
+                  Add Social Link
+                </button>
+              </div>
+
+              <div className="mt-6 space-y-3">
+                {footer.socialLinks.map((link, idx) => (
+                  <div
+                    key={link.id || idx}
+                    className="grid grid-cols-1 gap-3 rounded-2xl border border-line bg-paper p-4 sm:grid-cols-[160px_180px_1fr_auto] sm:items-end"
+                  >
+                    <div>
+                      <label className={labelClass}>Platform Icon</label>
+                      <select
+                        value={link.platform}
+                        onChange={(e) => {
+                          const platform = e.target.value
+                          const labelMatch = SOCIAL_PLATFORMS.find((p) => p.value === platform)?.label
+                          setFooter((prev) => ({
+                            ...prev,
+                            socialLinks: prev.socialLinks.map((item, i) =>
+                              i === idx
+                                ? { ...item, platform, label: item.label || labelMatch || platform }
+                                : item,
+                            ),
+                          }))
+                        }}
+                        className={inputClass}
+                      >
+                        {SOCIAL_PLATFORMS.map((p) => (
+                          <option key={p.value} value={p.value}>
+                            {p.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className={labelClass}>Accessible Label</label>
+                      <input
+                        type="text"
+                        value={link.label}
+                        onChange={(e) =>
+                          setFooter((prev) => ({
+                            ...prev,
+                            socialLinks: prev.socialLinks.map((item, i) =>
+                              i === idx ? { ...item, label: e.target.value } : item,
+                            ),
+                          }))
+                        }
+                        placeholder="GitHub"
+                        className={inputClass}
+                      />
+                    </div>
+
+                    <div>
+                      <label className={labelClass}>URL</label>
+                      <input
+                        type="text"
+                        value={link.url}
+                        onChange={(e) =>
+                          setFooter((prev) => ({
+                            ...prev,
+                            socialLinks: prev.socialLinks.map((item, i) =>
+                              i === idx ? { ...item, url: e.target.value } : item,
+                            ),
+                          }))
+                        }
+                        placeholder="https://... or mailto:..."
+                        className={inputClass}
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFooter((prev) => ({
+                          ...prev,
+                          socialLinks: prev.socialLinks.filter((_, i) => i !== idx),
+                        }))
+                      }
+                      aria-label={`Remove ${link.label}`}
+                      className="flex h-10 w-10 items-center justify-center rounded-full border border-line bg-white text-muted transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-6 flex justify-end border-t border-line pt-5">
+                <button type="submit" disabled={savingFooter} className={primaryBtnClass}>
+                  {savingFooter ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
+                  Save Footer &amp; Contact
+                </button>
+              </div>
+            </section>
+          </form>
+        )}
+      </main>
+
+      {/* Toast Confirmation */}
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            key={toast.id}
+            initial={{ opacity: 0, y: 16, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.96 }}
+            className={`fixed right-5 bottom-5 z-50 flex max-w-[380px] items-center gap-2.5 rounded-full px-4 py-3 text-sm font-medium shadow-lg ${
+              toast.type === 'success' ? 'bg-ink text-white' : 'bg-red-700 text-white'
+            }`}
+            role="status"
+            aria-live="polite"
+          >
+            {toast.type === 'success' ? (
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand text-white">
+                <Check size={12} strokeWidth={2.5} />
+              </span>
+            ) : (
+              <AlertCircle size={17} className="shrink-0" />
+            )}
+            <span>{toast.message}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  )
+}

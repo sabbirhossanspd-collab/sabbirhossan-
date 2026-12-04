@@ -1,0 +1,1084 @@
+import { lazy, Suspense, useEffect, useState, type ComponentType, type ReactNode } from 'react'
+import { AnimatePresence, MotionConfig, motion } from 'motion/react'
+import {
+  ArrowUp,
+  ArrowUpRight,
+  Atom,
+  Bot,
+  Braces,
+  BrainCircuit,
+  Calendar,
+  Check,
+  Copy,
+  Database,
+  FileCode2,
+  Globe,
+  Layers,
+  LayoutDashboard,
+  Mail,
+  Menu,
+  MessageCircle,
+  Network,
+  PenTool,
+  Play,
+  Server,
+  Triangle,
+  TrendingUp,
+  User,
+  Webhook,
+  Wind,
+  Workflow,
+  X,
+} from 'lucide-react'
+import { GithubIcon, InstagramIcon, LinkedinIcon, WhatsappIcon, XIcon, YoutubeIcon } from './components/BrandIcons'
+import {
+  DEFAULT_PORTFOLIO_DATA,
+  fetchPortfolioData,
+  type AboutContent,
+  type FooterContent,
+  type HeroContent,
+  type PortfolioData,
+  type ProjectItem,
+  type ServicesContent,
+  type SocialLinkItem,
+  type StackContent,
+} from './lib/portfolio'
+
+const AdminPage = lazy(() => import('./components/AdminPage'))
+
+const container = 'mx-auto w-full max-w-[1188px] px-5 md:px-6'
+
+type IconType = ComponentType<{ size?: number; className?: string; strokeWidth?: number }>
+
+function isAdminPath(pathname: string): boolean {
+  const normalized = pathname.replace(/\/+$/, '') || '/'
+  return normalized === '/admin'
+}
+
+/* ----------------------------- helpers ----------------------------- */
+
+function Reveal({ children, delay = 0, className }: { children: ReactNode; delay?: number; className?: string }) {
+  return (
+    <motion.div
+      className={className}
+      initial={{ opacity: 0, y: 18 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, margin: '-60px' }}
+      transition={{ duration: 0.55, delay, ease: [0.22, 1, 0.36, 1] }}
+    >
+      {children}
+    </motion.div>
+  )
+}
+
+function SectionHeading({ title, subtitle, eyebrow }: { title: string; subtitle?: string; eyebrow?: string }) {
+  return (
+    <Reveal className="mx-auto max-w-[640px] text-center">
+      {eyebrow && <p className="mb-3 font-mono text-xs tracking-[0.12em] text-brand uppercase">{eyebrow}</p>}
+      <h2 className="text-[32px] leading-[1.1] md:text-[40px]">{title}</h2>
+      {subtitle && <p className="mt-4 text-base text-body md:text-lg">{subtitle}</p>}
+    </Reveal>
+  )
+}
+
+function PillTabs<T extends string>({
+  tabs,
+  active,
+  onChange,
+  layoutId,
+}: {
+  tabs: readonly T[]
+  active: T
+  onChange: (t: T) => void
+  layoutId: string
+}) {
+  return (
+    <div className="inline-flex max-w-full flex-wrap justify-center gap-1 rounded-full border border-line bg-white p-1 shadow-[0_1px_2px_rgba(17,22,20,0.04)]">
+      {tabs.map((t) => {
+        const isActive = t === active
+        return (
+          <button
+            key={t}
+            type="button"
+            onClick={() => onChange(t)}
+            aria-pressed={isActive}
+            className={`relative rounded-full px-4 py-2 text-sm font-medium transition-colors md:px-5 ${
+              isActive ? 'text-white' : 'text-body hover:text-ink'
+            }`}
+          >
+            {isActive && (
+              <motion.span
+                layoutId={layoutId}
+                className="absolute inset-0 rounded-full bg-ink"
+                transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+              />
+            )}
+            <span className="relative">{t}</span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+function Chip({ children }: { children: ReactNode }) {
+  return (
+    <span className="rounded-full border border-line bg-paper px-2.5 py-1 font-mono text-[11px] text-body">{children}</span>
+  )
+}
+
+const B = ({ children }: { children: ReactNode }) => <strong className="font-semibold text-ink">{children}</strong>
+
+function renderWithHighlight(text: string, highlight?: string): ReactNode {
+  if (!highlight) return text
+  const index = text.indexOf(highlight)
+  if (index === -1) return text
+  const before = text.slice(0, index)
+  const after = text.slice(index + highlight.length)
+  return (
+    <>
+      {before}
+      <B>{highlight}</B>
+      {after}
+    </>
+  )
+}
+
+const ICON_REGISTRY: Record<string, IconType> = {
+  layoutdashboard: LayoutDashboard,
+  globe: Globe,
+  workflow: Workflow,
+  bot: Bot,
+  database: Database,
+  layers: Layers,
+  trendingup: TrendingUp,
+  braincircuit: BrainCircuit,
+  webhook: Webhook,
+  server: Server,
+  pentool: PenTool,
+  atom: Atom,
+  braces: Braces,
+  filecode2: FileCode2,
+  wind: Wind,
+  triangle: Triangle,
+  network: Network,
+  github: GithubIcon as IconType,
+  githubicon: GithubIcon as IconType,
+}
+
+function resolveIcon(iconName: string, fallback: IconType): IconType {
+  const normalized = iconName.toLowerCase().replace(/[^a-z0-9]/g, '')
+  return ICON_REGISTRY[normalized] ?? fallback
+}
+
+/* ------------------------------ navbar ----------------------------- */
+
+const NAV_LINKS = [
+  { label: 'Work', id: 'work' },
+  { label: 'Stack', id: 'stack' },
+  { label: 'Process', id: 'process' },
+  { label: 'Services', id: 'services' },
+  { label: 'About', id: 'about' },
+]
+
+function Monogram() {
+  return (
+    <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-ink font-display text-[17px] font-extrabold tracking-[-0.04em] text-white">
+      S
+    </span>
+  )
+}
+
+function Navbar({ bookingUrl, ctaText, mobileCtaText }: { bookingUrl: string; ctaText: string; mobileCtaText: string }) {
+  const [open, setOpen] = useState(false)
+  const [scrolled, setScrolled] = useState(false)
+  const [active, setActive] = useState('')
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 8)
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
+
+  useEffect(() => {
+    const els = NAV_LINKS.map((l) => document.getElementById(l.id)).filter(Boolean) as HTMLElement[]
+    const io = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((e) => {
+          if (e.isIntersecting) setActive(e.target.id)
+        })
+      },
+      { rootMargin: '-45% 0px -50% 0px' },
+    )
+    els.forEach((el) => io.observe(el))
+    return () => io.disconnect()
+  }, [])
+
+  return (
+    <header
+      className={`sticky top-0 z-40 transition-[background-color,border-color] duration-300 ${
+        scrolled || open ? 'border-b border-line/70 bg-white/85 backdrop-blur-md' : 'border-b border-transparent bg-white'
+      }`}
+    >
+      <nav className={`${container} flex h-[80px] items-center justify-between lg:grid lg:grid-cols-[1fr_auto_1fr]`}>
+        <a href="#top" className="flex items-center gap-2.5" aria-label="Sabbir. home">
+          <Monogram />
+          <span className="font-display text-xl font-bold tracking-[-0.03em] text-ink">Sabbir.</span>
+        </a>
+
+        <ul className="hidden items-center gap-1 rounded-full border border-line bg-white px-5 py-2.5 shadow-sm lg:flex">
+          {NAV_LINKS.map((l) => (
+            <li key={l.id}>
+              <a
+                href={`#${l.id}`}
+                className={`rounded-full px-3 py-1 text-sm font-medium transition-colors ${
+                  active === l.id ? 'text-ink' : 'text-muted hover:text-ink'
+                }`}
+              >
+                {l.label}
+                {active === l.id && <span className="ml-1.5 inline-block h-1 w-1 -translate-y-0.5 rounded-full bg-brand" />}
+              </a>
+            </li>
+          ))}
+        </ul>
+
+        <div className="hidden justify-end lg:flex">
+          <a
+            href={bookingUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="group inline-flex items-center gap-1.5 rounded-full bg-ink px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand"
+          >
+            {ctaText}
+            <ArrowUpRight size={16} className="transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+          </a>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          aria-label={open ? 'Close menu' : 'Open menu'}
+          aria-expanded={open}
+          className="flex h-11 w-11 items-center justify-center rounded-full border border-line bg-white text-ink lg:hidden"
+        >
+          {open ? <X size={20} /> : <Menu size={20} />}
+        </button>
+      </nav>
+
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.25 }}
+            className="overflow-hidden lg:hidden"
+          >
+            <div className={`${container} pb-6`}>
+              <ul className="flex flex-col border-t border-line pt-2">
+                {NAV_LINKS.map((l) => (
+                  <li key={l.id}>
+                    <a
+                      href={`#${l.id}`}
+                      onClick={() => setOpen(false)}
+                      className="flex items-center justify-between border-b border-line py-4 font-display text-lg font-semibold tracking-[-0.02em] text-ink"
+                    >
+                      {l.label}
+                      <ArrowUpRight size={18} className="text-muted" />
+                    </a>
+                  </li>
+                ))}
+              </ul>
+              <a
+                href={bookingUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-5 flex items-center justify-center gap-2 rounded-full bg-ink px-6 py-3.5 text-sm font-medium text-white"
+              >
+                <Calendar size={16} />
+                {mobileCtaText}
+              </a>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </header>
+  )
+}
+
+/* ------------------------------- hero ------------------------------ */
+
+function Hero({ hero, bookingUrl }: { hero: HeroContent; bookingUrl: string }) {
+  const item = {
+    hidden: { opacity: 0, y: 16 },
+    show: { opacity: 1, y: 0, transition: { duration: 0.6, ease: [0.22, 1, 0.36, 1] as const } },
+  }
+  const primaryHref = hero.bookingUrl || bookingUrl
+
+  return (
+    <section id="top" className="bg-white py-24 md:py-32">
+      <motion.div
+        className={`${container} flex flex-col items-center text-center`}
+        initial="hidden"
+        animate="show"
+        variants={{ show: { transition: { staggerChildren: 0.08 } } }}
+      >
+        <motion.span
+          variants={item}
+          className="inline-flex items-center gap-2 rounded-full bg-brand-tint px-3.5 py-1.5 font-mono text-[11px] tracking-[0.04em] text-brand-deep md:text-xs"
+        >
+          <span className="relative flex h-2 w-2">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand opacity-50" />
+            <span className="relative inline-flex h-2 w-2 rounded-full bg-brand" />
+          </span>
+          {hero.eyebrow}
+        </motion.span>
+
+        <motion.h1
+          variants={item}
+          className="mt-8 max-w-[840px] text-[36px] leading-[1.08] md:text-[54px] lg:text-[64px] lg:leading-[1.04]"
+        >
+          {hero.headline}
+        </motion.h1>
+
+        <motion.p variants={item} className="mt-6 max-w-[620px] text-base text-body md:text-lg">
+          {renderWithHighlight(hero.subtitle, hero.subtitleHighlight)}
+        </motion.p>
+
+        <motion.div variants={item} className="mt-10 flex w-full flex-col items-center justify-center gap-3 sm:w-auto sm:flex-row">
+          <a
+            href={primaryHref}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-ink px-7 py-3.5 text-[15px] font-medium text-white transition-colors hover:bg-brand sm:w-auto"
+          >
+            <Calendar size={17} />
+            {hero.primaryCtaText}
+          </a>
+          <a
+            href={hero.secondaryCtaUrl}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-line bg-white px-7 py-3.5 text-[15px] font-medium text-ink transition-colors hover:border-ink/25 hover:bg-paper sm:w-auto"
+          >
+            {hero.secondaryCtaText}
+          </a>
+        </motion.div>
+
+        <motion.p variants={item} className="mt-8 font-mono text-xs text-muted">
+          {hero.locationText}
+        </motion.p>
+      </motion.div>
+    </section>
+  )
+}
+
+/* ------------------------------- work ------------------------------ */
+
+function BrowserBar({ url }: { url: string }) {
+  return (
+    <div className="flex items-center gap-3 border-b border-line bg-white px-3.5 py-2.5">
+      <div className="flex gap-1.5">
+        <span className="h-2 w-2 rounded-full bg-[#E2E0DA]" />
+        <span className="h-2 w-2 rounded-full bg-[#E2E0DA]" />
+        <span className="h-2 w-2 rounded-full bg-[#E2E0DA]" />
+      </div>
+      <div className="mx-auto rounded-md bg-paper px-6 py-0.5 font-mono text-[10px] text-muted">{url}</div>
+      <div className="w-[38px]" />
+    </div>
+  )
+}
+
+function Bar({ w, className = '' }: { w: string; className?: string }) {
+  return <span className={`block h-1.5 rounded-full bg-[#E7E5E0] ${className}`} style={{ width: w }} />
+}
+
+function TrueMarginPreview() {
+  return (
+    <div className="absolute inset-0 flex flex-col">
+      <BrowserBar url="truemarginhub.store" />
+      <div className="flex flex-1 gap-3 bg-paper p-3.5">
+        <div className="hidden w-[22%] flex-col gap-2.5 rounded-lg border border-line bg-white p-3 sm:flex">
+          <span className="mb-1 block h-2.5 w-2.5 rounded-[4px] bg-ink" />
+          <Bar w="80%" className="bg-ink/15" />
+          <Bar w="62%" />
+          <Bar w="70%" />
+          <Bar w="54%" />
+        </div>
+        <div className="flex flex-1 flex-col gap-3">
+          <div className="grid grid-cols-3 gap-3">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="rounded-lg border border-line bg-white p-2.5">
+                <Bar w="50%" />
+                <span className={`mt-2.5 block h-3 rounded-full ${i === 0 ? 'w-[70%] bg-brand/70' : 'w-[60%] bg-ink/15'}`} />
+              </div>
+            ))}
+          </div>
+          <div className="flex flex-1 flex-col gap-2 rounded-lg border border-line bg-white p-3">
+            {['88%', '74%', '81%', '66%'].map((w, i) => (
+              <div key={i} className="flex items-center gap-3">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#D6D3CC]" />
+                <Bar w={w} />
+                <span className={`ml-auto h-1.5 w-8 shrink-0 rounded-full ${i % 2 ? 'bg-ink/15' : 'bg-brand/50'}`} />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function AgencyPreview() {
+  return (
+    <div className="absolute inset-0 bg-paper p-4 sm:p-5">
+      <div className="absolute top-4 right-[22%] bottom-0 left-4 flex flex-col overflow-hidden rounded-t-xl border border-b-0 border-line bg-white sm:top-5 sm:left-5">
+        <BrowserBar url="client-agency.com" />
+        <div className="flex flex-1 flex-col justify-center gap-2.5 px-6">
+          <span className="block h-3 w-[72%] rounded-full bg-ink/80" />
+          <span className="block h-3 w-[54%] rounded-full bg-ink/80" />
+          <Bar w="62%" className="mt-1.5" />
+          <Bar w="48%" />
+          <div className="mt-3 flex gap-2">
+            <span className="h-5 w-16 rounded-full bg-ink" />
+            <span className="h-5 w-14 rounded-full border border-line" />
+          </div>
+        </div>
+      </div>
+      <div className="absolute right-4 bottom-0 flex h-[82%] w-[24%] min-w-[78px] flex-col gap-2 rounded-t-[18px] border-[3px] border-b-0 border-ink bg-white px-2.5 pt-4 sm:right-5">
+        <span className="mx-auto mb-1.5 block h-1 w-6 rounded-full bg-[#E2E0DA]" />
+        <span className="block h-2 w-[85%] rounded-full bg-ink/80" />
+        <span className="block h-2 w-[65%] rounded-full bg-ink/80" />
+        <Bar w="80%" className="mt-1 h-1" />
+        <Bar w="60%" className="h-1" />
+        <span className="mt-2 block h-4 w-full rounded-full bg-ink" />
+      </div>
+    </div>
+  )
+}
+
+function formatHostLabel(liveUrl?: string, fallbackTitle?: string): string {
+  if (liveUrl) {
+    try {
+      return new URL(liveUrl).hostname.replace(/^www\./, '')
+    } catch {
+      return liveUrl.replace(/^https?:\/\//, '').replace(/\/.*$/, '')
+    }
+  }
+  return (fallbackTitle || 'project-preview.app')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+}
+
+function GenericProjectPreview({ url, title }: { url?: string; title: string }) {
+  return (
+    <div className="absolute inset-0 flex flex-col">
+      <BrowserBar url={formatHostLabel(url, title)} />
+      <div className="flex flex-1 flex-col gap-3 bg-paper p-4">
+        <div className="rounded-lg border border-line bg-white p-3.5">
+          <Bar w="44%" className="bg-ink/20" />
+          <Bar w="78%" className="mt-2.5" />
+          <Bar w="62%" className="mt-2" />
+        </div>
+        <div className="grid flex-1 grid-cols-2 gap-3">
+          <div className="rounded-lg border border-line bg-white p-3">
+            <Bar w="52%" className="bg-brand/50" />
+            <Bar w="80%" className="mt-2.5" />
+          </div>
+          <div className="rounded-lg border border-line bg-white p-3">
+            <Bar w="46%" className="bg-ink/15" />
+            <Bar w="74%" className="mt-2.5" />
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function ProjectPreview({ p }: { p: ProjectItem }) {
+  if (p.imageUrl) {
+    return <img src={p.imageUrl} alt={p.title} className="h-full w-full object-cover" />
+  }
+  const key = (p.previewType || p.id || '').toLowerCase()
+  if (key === 'truemargin' || p.title.toLowerCase().includes('truemargin')) {
+    return <TrueMarginPreview />
+  }
+  if (key === 'agency' || p.title.toLowerCase().includes('agency')) {
+    return <AgencyPreview />
+  }
+  return <GenericProjectPreview url={p.liveUrl} title={p.title} />
+}
+
+const DEFAULT_WORK_FILTERS = ['All', 'SaaS', 'Web', 'Automation'] as const
+
+function ProjectCard({ p, onPlay }: { p: ProjectItem; onPlay: (p: ProjectItem) => void }) {
+  return (
+    <motion.article
+      layout
+      initial={{ opacity: 0, y: 16 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, scale: 0.98 }}
+      transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+      className="flex flex-col rounded-3xl border border-line bg-white p-6 md:p-7"
+    >
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <h3 className="text-[22px] leading-tight md:text-2xl">{p.title}</h3>
+        <span
+          className={`rounded-full px-2.5 py-1 font-mono text-[10.5px] tracking-[0.06em] ${
+            p.badgeTone === 'brand' ? 'bg-brand-tint text-brand-deep' : 'border border-line bg-paper text-body'
+          }`}
+        >
+          {p.badge}
+        </span>
+      </div>
+      <p className="mt-2 font-mono text-xs text-muted">{p.role}</p>
+
+      <div className="mt-5 space-y-3 text-[15px] text-body">
+        <p>
+          <B>Problem:</B> {p.problem}
+        </p>
+        <p>
+          <B>Solution:</B> {renderWithHighlight(p.solution, p.solutionHighlight)}
+        </p>
+        <p>
+          <B>Impact:</B> {p.impact}
+        </p>
+      </div>
+
+      <button
+        type="button"
+        onClick={() => onPlay(p)}
+        aria-label={`${p.videoLabel}: ${p.title}`}
+        className="group relative mt-6 aspect-[16/10] w-full overflow-hidden rounded-2xl border border-line bg-paper text-left"
+      >
+        <div className="absolute inset-0 transition-transform duration-500 group-hover:scale-[1.02]">
+          <ProjectPreview p={p} />
+        </div>
+        <div className="absolute inset-0 bg-ink/0 transition-colors duration-300 group-hover:bg-ink/[0.04]" />
+        <span className="absolute top-1/2 left-1/2 inline-flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-full bg-ink/85 py-2.5 pr-4 pl-3 text-[13px] font-medium whitespace-nowrap text-white shadow-lg backdrop-blur-sm transition-transform duration-300 group-hover:scale-105">
+          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white text-ink">
+            <Play size={11} fill="currentColor" className="ml-0.5" />
+          </span>
+          {p.videoLabel}
+        </span>
+      </button>
+
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-wrap gap-1.5">
+          {p.chips.map((c) => (
+            <Chip key={c}>{c}</Chip>
+          ))}
+        </div>
+        {p.liveUrl && (
+          <a
+            href={p.liveUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="group inline-flex items-center gap-1 text-sm font-medium text-ink transition-colors hover:text-brand"
+          >
+            Visit Live Site
+            <ArrowUpRight size={15} className="transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+          </a>
+        )}
+      </div>
+    </motion.article>
+  )
+}
+
+function toLoomEmbed(url: string) {
+  return url.replace('/share/', '/embed/')
+}
+
+function VideoModal({
+  project,
+  bookingUrl,
+  bookingCtaText,
+  onClose,
+}: {
+  project: ProjectItem | null
+  bookingUrl: string
+  bookingCtaText: string
+  onClose: () => void
+}) {
+  useEffect(() => {
+    if (!project) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.body.style.overflow = prev
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [project, onClose])
+
+  return (
+    <AnimatePresence>
+      {project && (
+        <motion.div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/60 p-4 backdrop-blur-sm"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={onClose}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${project.title} walkthrough`}
+        >
+          <motion.div
+            initial={{ opacity: 0, y: 20, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.98 }}
+            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[920px] overflow-hidden rounded-3xl border border-line bg-white"
+          >
+            <div className="flex items-center justify-between gap-4 border-b border-line px-5 py-4">
+              <div>
+                <p className="font-display text-base font-bold tracking-[-0.02em] text-ink">{project.title}</p>
+                <p className="font-mono text-[11px] text-muted">{project.videoLabel}</p>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close video"
+                className="flex h-10 w-10 items-center justify-center rounded-full border border-line text-ink transition-colors hover:bg-paper"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="relative aspect-video bg-paper">
+              {project.loomUrl ? (
+                <iframe
+                  src={toLoomEmbed(project.loomUrl)}
+                  title={`${project.title} walkthrough`}
+                  className="absolute inset-0 h-full w-full"
+                  allow="autoplay; fullscreen"
+                  allowFullScreen
+                />
+              ) : (
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
+                  <span className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-ink ring-1 ring-line">
+                    <Play size={18} fill="currentColor" className="ml-0.5" />
+                  </span>
+                  <p className="font-display text-lg font-bold tracking-[-0.02em] text-ink">Walkthrough video coming soon</p>
+                  <p className="max-w-[360px] text-sm text-muted">
+                    Want a live demo instead? Book a quick call and I'll walk you through it.
+                  </p>
+                  <a
+                    href={bookingUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="mt-2 inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand"
+                  >
+                    <Calendar size={15} />
+                    {bookingCtaText}
+                  </a>
+                </div>
+              )}
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  )
+}
+
+function Work({ projects, bookingUrl, bookingCtaText }: { projects: ProjectItem[]; bookingUrl: string; bookingCtaText: string }) {
+  const [filter, setFilter] = useState<string>('All')
+  const [playing, setPlaying] = useState<ProjectItem | null>(null)
+
+  const extraTags = Array.from(new Set(projects.flatMap((p) => p.tags))).filter(
+    (tag) => !(DEFAULT_WORK_FILTERS as readonly string[]).includes(tag),
+  )
+  const filters = [...DEFAULT_WORK_FILTERS, ...extraTags]
+  const activeFilter = filters.includes(filter) ? filter : 'All'
+  const visible = projects.filter((p) => activeFilter === 'All' || p.tags.includes(activeFilter))
+
+  return (
+    <section id="work" className="bg-paper py-24">
+      <div className={container}>
+        <SectionHeading eyebrow="Case studies" title="Selected Work" />
+        <Reveal delay={0.05} className="mt-8 flex justify-center">
+          <PillTabs tabs={filters} active={activeFilter} onChange={setFilter} layoutId="work-filter" />
+        </Reveal>
+
+        <motion.div layout className="mt-12 grid grid-cols-1 gap-6 md:grid-cols-2">
+          <AnimatePresence mode="popLayout">
+            {visible.map((p) => (
+              <ProjectCard key={p.id} p={p} onPlay={setPlaying} />
+            ))}
+          </AnimatePresence>
+        </motion.div>
+      </div>
+      <VideoModal project={playing} bookingUrl={bookingUrl} bookingCtaText={bookingCtaText} onClose={() => setPlaying(null)} />
+    </section>
+  )
+}
+
+/* ------------------------------ stack ------------------------------ */
+
+function Stack({ stack }: { stack: StackContent }) {
+  const categories = stack.groups.map((g) => g.category)
+  const [tab, setTab] = useState<string>(categories[0] ?? 'Full-Stack Web')
+  const activeTab = categories.includes(tab) ? tab : (categories[0] ?? '')
+  const activeGroup = stack.groups.find((g) => g.category === activeTab) ?? stack.groups[0]
+
+  return (
+    <section id="stack" className="bg-paper pb-24">
+      <div className={container}>
+        <div className="border-t border-line pt-16 md:pt-20">
+          <SectionHeading eyebrow={stack.eyebrow} title={stack.title} />
+          <Reveal delay={0.05} className="mt-8 flex justify-center">
+            <PillTabs tabs={categories} active={activeTab} onChange={setTab} layoutId="stack-tab" />
+          </Reveal>
+
+          <div className="mt-10 min-h-[120px]">
+            <AnimatePresence mode="wait">
+              <motion.ul
+                key={activeTab}
+                className="flex flex-wrap justify-center gap-3"
+                initial="hidden"
+                animate="show"
+                exit="exit"
+                variants={{
+                  show: { transition: { staggerChildren: 0.04 } },
+                  exit: { opacity: 0, transition: { duration: 0.15 } },
+                }}
+              >
+                {(activeGroup?.items ?? []).map(({ name, icon }) => {
+                  const Icon = resolveIcon(icon, Braces)
+                  return (
+                    <motion.li
+                      key={name}
+                      variants={{ hidden: { opacity: 0, y: 10 }, show: { opacity: 1, y: 0 } }}
+                      className="group flex h-[112px] w-[calc(33.333%-8px)] flex-col items-center justify-center gap-3 rounded-xl border border-line bg-white px-2 transition-colors hover:border-ink/20 sm:w-[136px]"
+                    >
+                      <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-paper text-ink transition-colors group-hover:bg-brand-tint group-hover:text-brand">
+                        <Icon size={20} strokeWidth={1.75} />
+                      </span>
+                      <span className="text-center font-mono text-[11.5px] leading-tight text-ink">{name}</span>
+                    </motion.li>
+                  )
+                })}
+              </motion.ul>
+            </AnimatePresence>
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+/* ----------------------------- process ----------------------------- */
+
+const STEPS = [
+  {
+    n: '01',
+    icon: BrainCircuit,
+    title: 'Audit the Bottleneck',
+    body: 'Identify where your team loses time, leads, or margin before writing a single line of code.',
+  },
+  {
+    n: '02',
+    icon: Layers,
+    title: 'Architect Clearly',
+    body: 'Turn messy manual workflows into simple, reliable web apps and clean automations.',
+  },
+  {
+    n: '03',
+    icon: TrendingUp,
+    title: 'Ship & Refine',
+    body: 'Deliver fast, validate in real operations, and polish until the system runs smoothly.',
+  },
+]
+
+function Process() {
+  return (
+    <section id="process" className="bg-white py-24">
+      <div className={container}>
+        <SectionHeading eyebrow="Process" title="How I Work" subtitle="A clear process from business bottleneck to live system." />
+        <div className="mt-12 grid grid-cols-1 gap-6 md:grid-cols-3">
+          {STEPS.map((s, i) => (
+            <Reveal key={s.n} delay={i * 0.08}>
+              <article className="group flex h-full min-h-[280px] flex-col justify-between rounded-3xl border border-[#222926] bg-ink p-8 text-white transition-transform duration-300 hover:-translate-y-1 md:min-h-[320px]">
+                <div className="flex items-start justify-between">
+                  <span className="font-mono text-sm text-brand">{s.n}</span>
+                  <span className="flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white transition-colors group-hover:bg-brand">
+                    <s.icon size={20} strokeWidth={1.75} />
+                  </span>
+                </div>
+                <div>
+                  <h3 className="text-[22px] leading-tight text-white">{s.title}</h3>
+                  <p className="mt-3 text-[15px] text-[#A1A1AA]">{s.body}</p>
+                </div>
+              </article>
+            </Reveal>
+          ))}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+/* ----------------------------- services ---------------------------- */
+
+const DEFAULT_SERVICE_ICONS: IconType[] = [LayoutDashboard, Globe, Workflow]
+
+function Services({ services, bookingUrl }: { services: ServicesContent; bookingUrl: string }) {
+  return (
+    <section id="services" className="bg-white pb-24">
+      <div className={container}>
+        <div className="border-t border-line pt-20 md:pt-24">
+          <SectionHeading eyebrow={services.eyebrow} title={services.title} subtitle={services.subtitle} />
+          <div className="mt-12 grid grid-cols-1 gap-6 md:grid-cols-3">
+            {services.items.map((s, i) => {
+              const Icon = resolveIcon(s.icon, DEFAULT_SERVICE_ICONS[i % DEFAULT_SERVICE_ICONS.length])
+              return (
+                <Reveal key={`${s.title}-${i}`} delay={i * 0.08}>
+                  <article className="group flex h-full min-h-[300px] flex-col justify-between rounded-3xl border border-line bg-paper p-8 transition-colors hover:border-ink/15">
+                    <div>
+                      <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-brand-tint text-brand">
+                        <Icon size={22} strokeWidth={1.75} />
+                      </span>
+                      <h3 className="mt-6 text-[22px] leading-tight">{s.title}</h3>
+                      <p className="mt-3 text-[15px] text-body">{s.body}</p>
+                    </div>
+                    <div className="mt-8 flex items-center justify-between">
+                      <span className="rounded-full border border-line bg-white px-3.5 py-1.5 font-mono text-xs text-ink">{s.tag}</span>
+                      <a
+                        href={bookingUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        aria-label={`Discuss ${s.title}`}
+                        className="flex h-[42px] w-[42px] items-center justify-center rounded-full bg-ink text-white transition-colors hover:bg-brand"
+                      >
+                        <ArrowUpRight size={18} className="transition-transform duration-300 group-hover:rotate-45" />
+                      </a>
+                    </div>
+                  </article>
+                </Reveal>
+              )
+            })}
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+/* ------------------------------ about ------------------------------ */
+
+function About({ about }: { about: AboutContent }) {
+  return (
+    <section id="about" className="bg-paper py-24">
+      <div className={container}>
+        <Reveal>
+          <div className="grid grid-cols-1 gap-10 rounded-3xl border border-line bg-white p-6 md:grid-cols-[62fr_38fr] md:gap-12 md:p-12">
+            <div className="order-2 flex flex-col justify-center md:order-1">
+              <p className="font-mono text-xs tracking-[0.12em] text-brand">{about.eyebrow}</p>
+              <h2 className="mt-4 text-[28px] leading-[1.15] md:text-[32px]">{about.title}</h2>
+              <div className="mt-6 space-y-5 text-base text-body">
+                {about.paragraphs.map((paragraph, idx) => (
+                  <p key={idx}>{renderWithHighlight(paragraph, 'TrueMargin Hub')}</p>
+                ))}
+              </div>
+            </div>
+
+            <figure className="order-1 md:order-2">
+              <div className="relative aspect-[4/5] overflow-hidden rounded-2xl border border-line bg-[#EFEDE8]">
+                {about.headshotUrl ? (
+                  <img
+                    src={about.headshotUrl}
+                    alt={about.headshotAlt}
+                    className="absolute inset-0 h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="absolute inset-0 flex flex-col items-center justify-end">
+                    <User size={180} strokeWidth={1} className="-mb-6 text-[#D9D6CF]" />
+                    <span className="absolute top-4 left-4 rounded-full bg-white/80 px-2.5 py-1 font-mono text-[10px] text-muted">
+                      Portrait placeholder
+                    </span>
+                  </div>
+                )}
+              </div>
+              <figcaption className="mt-3 font-mono text-xs text-muted">{about.caption}</figcaption>
+            </figure>
+          </div>
+        </Reveal>
+      </div>
+    </section>
+  )
+}
+
+/* ----------------------------- contact ----------------------------- */
+
+function renderSocialIcon(link: SocialLinkItem) {
+  const key = (link.platform || link.label).toLowerCase()
+  if (key.includes('github')) return <GithubIcon size={17} />
+  if (key.includes('linkedin')) return <LinkedinIcon size={16} />
+  if (key.includes('whatsapp')) return <WhatsappIcon size={17} />
+  if (key.includes('mail') || key.includes('email')) return <Mail size={17} />
+  if (key === 'x' || key.includes('twitter')) return <XIcon size={15} />
+  if (key.includes('youtube')) return <YoutubeIcon size={17} />
+  if (key.includes('instagram')) return <InstagramIcon size={16} />
+  return <Globe size={16} />
+}
+
+function Contact({ footer }: { footer: FooterContent }) {
+  const [copied, setCopied] = useState(false)
+
+  const copyEmail = async () => {
+    try {
+      await navigator.clipboard.writeText(footer.email)
+    } catch {
+      const ta = document.createElement('textarea')
+      ta.value = footer.email
+      document.body.appendChild(ta)
+      ta.select()
+      document.execCommand('copy')
+      ta.remove()
+    }
+    setCopied(true)
+    window.setTimeout(() => setCopied(false), 2000)
+  }
+
+  const outline =
+    'inline-flex w-full items-center justify-center gap-2 rounded-full border border-white/15 px-6 py-3 text-[15px] font-medium text-white transition-colors hover:border-white/30 hover:bg-white/5 sm:w-auto'
+
+  return (
+    <section id="contact" className="bg-white py-16">
+      <div className={container}>
+        <Reveal>
+          <div className="rounded-[32px] bg-ink px-6 py-16 text-center text-white md:px-8 md:py-20">
+            <p className="font-mono text-xs tracking-[0.12em] text-brand">{footer.eyebrow}</p>
+            <h2 className="mx-auto mt-5 max-w-[760px] text-[32px] leading-[1.1] text-white md:text-[46px]">{footer.title}</h2>
+            <p className="mx-auto mt-5 max-w-[520px] text-base text-[#A1A1AA] md:text-lg">{footer.subtitle}</p>
+
+            <div className="mx-auto mt-10 flex max-w-[360px] flex-col items-center justify-center gap-3 sm:max-w-none sm:flex-row sm:flex-wrap">
+              <a
+                href={footer.bookingUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-white px-6 py-3 text-[15px] font-medium text-ink transition-colors hover:bg-brand-tint sm:w-auto"
+              >
+                <Calendar size={17} />
+                {footer.bookingCtaText}
+              </a>
+              <a href={footer.whatsappUrl} target="_blank" rel="noreferrer" className={outline}>
+                <MessageCircle size={17} />
+                {footer.whatsappCtaText}
+              </a>
+              <button type="button" onClick={copyEmail} className={outline} aria-live="polite">
+                {copied ? <Check size={17} className="text-brand" /> : <Copy size={17} />}
+                {copied ? 'Copied!' : footer.copyEmailText}
+              </button>
+            </div>
+
+            <div className="mt-10 flex flex-wrap justify-center gap-3">
+              {footer.socialLinks.map((s) => (
+                <a
+                  key={s.id}
+                  href={s.url}
+                  target={s.url.startsWith('mailto:') ? undefined : '_blank'}
+                  rel="noreferrer"
+                  aria-label={s.label}
+                  className="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 text-white/80 transition-colors hover:border-white/30 hover:text-white"
+                >
+                  {renderSocialIcon(s)}
+                </a>
+              ))}
+            </div>
+
+            <p className="mt-12 border-t border-white/10 pt-6 text-xs text-[#71717A]">{footer.copyright}</p>
+          </div>
+        </Reveal>
+      </div>
+    </section>
+  )
+}
+
+function BackToTop() {
+  const [show, setShow] = useState(false)
+  useEffect(() => {
+    const onScroll = () => setShow(window.scrollY > 640)
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
+  return (
+    <AnimatePresence>
+      {show && (
+        <motion.button
+          type="button"
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: 12 }}
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          aria-label="Back to top"
+          className="fixed right-5 bottom-5 z-40 flex h-11 w-11 items-center justify-center rounded-full bg-ink text-white shadow-lg ring-1 ring-white/10 transition-colors hover:bg-brand md:right-8 md:bottom-8"
+        >
+          <ArrowUp size={18} />
+        </motion.button>
+      )}
+    </AnimatePresence>
+  )
+}
+
+function PortfolioHome() {
+  const [portfolio, setPortfolio] = useState<PortfolioData>(DEFAULT_PORTFOLIO_DATA)
+
+  useEffect(() => {
+    document.title = 'Md Sabbir Hossan — Full-Stack Web & AI Automation Builder'
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    fetchPortfolioData().then((data) => {
+      if (active) setPortfolio(data)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const bookingUrl = portfolio.footer.bookingUrl
+
+  return (
+    <>
+      <Navbar bookingUrl={bookingUrl} ctaText={portfolio.footer.navCtaText} mobileCtaText={portfolio.footer.bookingCtaText} />
+      <main>
+        <Hero hero={portfolio.hero} bookingUrl={bookingUrl} />
+        <Work projects={portfolio.projects} bookingUrl={bookingUrl} bookingCtaText={portfolio.footer.bookingCtaText} />
+        <Stack stack={portfolio.stack} />
+        <Process />
+        <Services services={portfolio.services} bookingUrl={bookingUrl} />
+        <About about={portfolio.about} />
+        <Contact footer={portfolio.footer} />
+      </main>
+      <BackToTop />
+    </>
+  )
+}
+
+export default function App() {
+  const [pathname, setPathname] = useState(() => (typeof window !== 'undefined' ? window.location.pathname : '/'))
+
+  useEffect(() => {
+    const onPopState = () => setPathname(window.location.pathname)
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
+
+  return (
+    <MotionConfig reducedMotion="user">
+      {isAdminPath(pathname) ? (
+        <Suspense fallback={<div className="min-h-screen bg-paper" />}>
+          <AdminPage />
+        </Suspense>
+      ) : (
+        <PortfolioHome />
+      )}
+    </MotionConfig>
+  )
+}

@@ -1,0 +1,10 @@
+{
+  "description": "Explore Md Sabbir Hossan’s portfolio of custom web apps, business websites, and AI automation for founders and businesses seeking efficient, margin-saving systems.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}

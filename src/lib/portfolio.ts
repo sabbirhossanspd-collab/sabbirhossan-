@@ -1,0 +1,861 @@
+import { supabase } from './supabase'
+
+export type HeroContent = {
+  eyebrow: string
+  headline: string
+  subtitle: string
+  subtitleHighlight: string
+  primaryCtaText: string
+  secondaryCtaText: string
+  secondaryCtaUrl: string
+  locationText: string
+  bookingUrl: string
+}
+
+export type ServiceItem = {
+  icon: string
+  title: string
+  body: string
+  tag: string
+}
+
+export type ServicesContent = {
+  eyebrow: string
+  title: string
+  subtitle: string
+  items: ServiceItem[]
+}
+
+export type StackItem = {
+  name: string
+  icon: string
+}
+
+export type StackGroup = {
+  category: string
+  items: StackItem[]
+}
+
+export type StackContent = {
+  eyebrow: string
+  title: string
+  groups: StackGroup[]
+}
+
+export type AboutContent = {
+  eyebrow: string
+  title: string
+  paragraphs: string[]
+  headshotUrl: string
+  headshotAlt: string
+  caption: string
+}
+
+export type SocialLinkItem = {
+  id: string
+  label: string
+  platform: string
+  url: string
+}
+
+export type FooterContent = {
+  eyebrow: string
+  title: string
+  subtitle: string
+  navCtaText: string
+  bookingCtaText: string
+  whatsappCtaText: string
+  copyEmailText: string
+  bookingUrl: string
+  whatsappUrl: string
+  email: string
+  githubUrl: string
+  linkedinUrl: string
+  socialLinks: SocialLinkItem[]
+  headshotUrl: string
+  copyright: string
+}
+
+export type ProjectCategory = 'SaaS' | 'Web' | 'Automation'
+
+export type ProjectItem = {
+  id: string
+  title: string
+  badge: string
+  badgeTone: 'brand' | 'neutral'
+  role: string
+  category: string
+  tags: string[]
+  problem: string
+  solution: string
+  solutionHighlight?: string
+  impact: string
+  videoLabel: string
+  loomUrl: string
+  previewType?: string
+  imageUrl?: string
+  chips: string[]
+  liveUrl?: string
+  sortOrder: number
+}
+
+export type PortfolioData = {
+  hero: HeroContent
+  services: ServicesContent
+  stack: StackContent
+  about: AboutContent
+  footer: FooterContent
+  projects: ProjectItem[]
+}
+
+export const DEFAULT_HERO: HeroContent = {
+  eyebrow: 'FULL-STACK WEB & AI AUTOMATION BUILDER',
+  headline: 'I build custom web apps and AI automation systems that save time and protect margins.',
+  subtitle:
+    'Combining modern AI workflows with full-stack engineering and a business-first mindset to ship production-ready systems faster.',
+  subtitleHighlight: 'business-first mindset',
+  primaryCtaText: 'Book a 15-Min Call',
+  secondaryCtaText: 'See Live Work',
+  secondaryCtaUrl: '#work',
+  locationText: 'Based in Dhaka · Working with founders & businesses worldwide',
+  bookingUrl: 'https://cal.com/your-username/15min',
+}
+
+export const DEFAULT_SERVICES: ServicesContent = {
+  eyebrow: 'Services',
+  title: 'Ways to Work Together',
+  subtitle: 'Focused systems built directly with you—no middlemen.',
+  items: [
+    {
+      icon: 'LayoutDashboard',
+      title: 'Custom Web Apps & MVPs',
+      body: 'Production-ready web apps, internal dashboards, and scalable SaaS MVPs built with Next.js and Supabase.',
+      tag: 'Project-Based',
+    },
+    {
+      icon: 'Globe',
+      title: 'High-Converting Business Websites',
+      body: 'Fast, minimalist agency and business websites with clean mobile UX and complete tool integrations.',
+      tag: 'Fixed Sprint',
+    },
+    {
+      icon: 'Workflow',
+      title: 'AI & Workflow Automation',
+      body: 'Automated lead capture, Meta/WhatsApp chatbots, and n8n workflows that cut repetitive manual work.',
+      tag: 'Custom Scope',
+    },
+  ],
+}
+
+export const DEFAULT_STACK: StackContent = {
+  eyebrow: 'Tools & Stack',
+  title: 'What I build with',
+  groups: [
+    {
+      category: 'Full-Stack Web',
+      items: [
+        { name: 'Next.js', icon: 'Braces' },
+        { name: 'React', icon: 'Atom' },
+        { name: 'TypeScript', icon: 'FileCode2' },
+        { name: 'Tailwind CSS', icon: 'Wind' },
+        { name: 'Supabase', icon: 'Database' },
+        { name: 'Vercel', icon: 'Triangle' },
+      ],
+    },
+    {
+      category: 'AI & Automation',
+      items: [
+        { name: 'n8n', icon: 'Workflow' },
+        { name: 'Meta Graph API', icon: 'Network' },
+        { name: 'Webhooks', icon: 'Webhook' },
+        { name: 'AI Workflows', icon: 'Bot' },
+      ],
+    },
+    {
+      category: 'UI & Cloud',
+      items: [
+        { name: 'Figma', icon: 'PenTool' },
+        { name: 'GitHub', icon: 'Github' },
+        { name: 'Hostinger', icon: 'Server' },
+      ],
+    },
+  ],
+}
+
+export const DEFAULT_ABOUT: AboutContent = {
+  eyebrow: 'ABOUT ME',
+  title: 'Business logic first. Clean code second.',
+  paragraphs: [
+    'I’m Md Sabbir Hossan, a Dhaka-based full-stack web and AI automation builder working directly with founders and businesses worldwide.',
+    'I come from a business and accounting background, not just a coding one. Before writing a line of code, I look at where your team is losing time, leads, or margin—and build the simplest system to fix it.',
+    'Recently, I built and shipped TrueMargin Hub (a live profit-tracking SaaS for e-commerce stores) and delivered a fully integrated website for a client agency. When we work together, you deal directly with the person building the product and wiring the automations—fast turnaround, clean execution, no middlemen.',
+  ],
+  headshotUrl: '',
+  headshotAlt: 'Portrait of Md Sabbir Hossan',
+  caption: 'Md Sabbir Hossan · Dhaka, BD',
+}
+
+export const DEFAULT_SOCIAL_LINKS: SocialLinkItem[] = [
+  { id: 'github', label: 'GitHub', platform: 'github', url: 'https://github.com/your-username' },
+  { id: 'linkedin', label: 'LinkedIn', platform: 'linkedin', url: 'https://www.linkedin.com/in/your-username' },
+  { id: 'email', label: 'Email', platform: 'email', url: 'mailto:hello@your-domain.com' },
+  { id: 'whatsapp', label: 'WhatsApp', platform: 'whatsapp', url: 'https://wa.me/your-number' },
+]
+
+export const DEFAULT_FOOTER: FooterContent = {
+  eyebrow: "LET'S TALK",
+  title: 'Have a website, web app, or automation project in mind?',
+  subtitle: 'Skip the long forms. Pick a 15-minute slot or send a quick message directly.',
+  navCtaText: 'Book a Call',
+  bookingCtaText: 'Book a 15-Min Call',
+  whatsappCtaText: 'Message on WhatsApp',
+  copyEmailText: 'Copy Email',
+  bookingUrl: 'https://cal.com/your-username/15min',
+  whatsappUrl: 'https://wa.me/your-number',
+  email: 'hello@your-domain.com',
+  githubUrl: 'https://github.com/your-username',
+  linkedinUrl: 'https://www.linkedin.com/in/your-username',
+  socialLinks: DEFAULT_SOCIAL_LINKS,
+  headshotUrl: '',
+  copyright: '© 2026 Md Sabbir Hossan. All rights reserved.',
+}
+
+export const DEFAULT_PROJECTS: ProjectItem[] = [
+  {
+    id: 'truemargin',
+    title: 'TrueMargin Hub',
+    badge: 'LIVE SAAS PRODUCT',
+    badgeTone: 'brand',
+    role: 'Founder & Full-Stack Developer',
+    category: 'SaaS',
+    tags: ['SaaS', 'Web'],
+    problem:
+      'E-commerce merchants lose visibility into true net profit when courier fees, returns, ad spend, and COGS sit across scattered spreadsheets.',
+    solution:
+      'Built a full-stack profit-tracking and order analytics web app with Google Auth, Supabase, and automated courier CSV parsing.',
+    solutionHighlight: 'Google Auth, Supabase, and automated courier CSV parsing',
+    impact: 'Instant per-order net margin clarity without hours of manual reconciliation.',
+    videoLabel: 'Watch 90s Walkthrough (Loom)',
+    loomUrl: '',
+    previewType: 'truemargin',
+    imageUrl: '',
+    chips: ['Next.js', 'React', 'Supabase', 'Vercel'],
+    liveUrl: 'https://www.truemarginhub.store/',
+    sortOrder: 1,
+  },
+  {
+    id: 'agency',
+    title: 'Client Agency Website',
+    badge: 'CLIENT DELIVERY',
+    badgeTone: 'neutral',
+    role: 'Full-Stack Builder & Integrator',
+    category: 'Web',
+    tags: ['Web', 'Automation'],
+    problem: 'Slow, outdated agency website with manual lead intake causing prospect drop-off.',
+    solution:
+      'Engineered a fast, minimalist website with end-to-end tool integrations, automated lead routing, and frictionless booking.',
+    solutionHighlight: 'end-to-end tool integrations, automated lead routing, and frictionless booking',
+    impact: 'Eliminated manual intake work and accelerated discovery call turnaround.',
+    videoLabel: 'Watch 60s Walkthrough (Loom)',
+    loomUrl: '',
+    previewType: 'agency',
+    imageUrl: '',
+    chips: ['Next.js', 'Tailwind CSS', 'Integrations', 'Automation'],
+    sortOrder: 2,
+  },
+]
+
+export const DEFAULT_PORTFOLIO_DATA: PortfolioData = {
+  hero: DEFAULT_HERO,
+  services: DEFAULT_SERVICES,
+  stack: DEFAULT_STACK,
+  about: DEFAULT_ABOUT,
+  footer: DEFAULT_FOOTER,
+  projects: DEFAULT_PROJECTS,
+}
+
+type UnknownRecord = Record<string, unknown>
+
+function asRecord(value: unknown): UnknownRecord | null {
+  if (typeof value === 'string') {
+    try {
+      const parsed = JSON.parse(value) as unknown
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as UnknownRecord) : null
+    } catch {
+      return null
+    }
+  }
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as UnknownRecord) : null
+}
+
+function pickString(record: UnknownRecord, keys: string[], fallback: string): string {
+  for (const key of keys) {
+    const val = record[key]
+    if (typeof val === 'string' && val.trim().length > 0) {
+      return val.trim()
+    }
+  }
+  return fallback
+}
+
+function pickOptionalString(record: UnknownRecord, keys: string[], fallback = ''): string {
+  for (const key of keys) {
+    const val = record[key]
+    if (typeof val === 'string') {
+      return val.trim()
+    }
+  }
+  return fallback
+}
+
+function pickStringArray(value: unknown, fallback: string[]): string[] {
+  if (Array.isArray(value)) {
+    const items = value
+      .map((entry) => (typeof entry === 'string' ? entry.trim() : ''))
+      .filter((entry) => entry.length > 0)
+    return items.length > 0 ? items : fallback
+  }
+  if (typeof value === 'string' && value.trim().length > 0) {
+    const split = value
+      .split(/\r?\n\r?\n|,/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+    return split.length > 0 ? split : fallback
+  }
+  return fallback
+}
+
+function normalizeHero(raw: unknown): HeroContent {
+  const data = asRecord(raw)
+  if (!data) return DEFAULT_HERO
+
+  return {
+    eyebrow: pickString(data, ['eyebrow', 'badge', 'kicker', 'tag'], DEFAULT_HERO.eyebrow),
+    headline: pickString(data, ['headline', 'title', 'heading'], DEFAULT_HERO.headline),
+    subtitle: pickString(data, ['subtitle', 'subheadline', 'description', 'body'], DEFAULT_HERO.subtitle),
+    subtitleHighlight: pickOptionalString(
+      data,
+      ['subtitleHighlight', 'subtitle_highlight', 'highlight'],
+      DEFAULT_HERO.subtitleHighlight,
+    ),
+    primaryCtaText: pickString(
+      data,
+      ['primaryCtaText', 'primary_cta_text', 'ctaText', 'cta_text', 'bookingCtaText', 'booking_cta_text'],
+      DEFAULT_HERO.primaryCtaText,
+    ),
+    secondaryCtaText: pickString(
+      data,
+      ['secondaryCtaText', 'secondary_cta_text', 'secondaryLabel', 'secondary_label'],
+      DEFAULT_HERO.secondaryCtaText,
+    ),
+    secondaryCtaUrl: pickString(
+      data,
+      ['secondaryCtaUrl', 'secondary_cta_url', 'secondaryUrl', 'secondary_url'],
+      DEFAULT_HERO.secondaryCtaUrl,
+    ),
+    locationText: pickString(
+      data,
+      ['locationText', 'location_text', 'location', 'tagline', 'meta'],
+      DEFAULT_HERO.locationText,
+    ),
+    bookingUrl: pickOptionalString(
+      data,
+      ['bookingUrl', 'booking_url', 'primaryCtaUrl', 'primary_cta_url', 'ctaUrl', 'cta_url'],
+      '',
+    ),
+  }
+}
+
+function normalizeServiceItems(rawItems: unknown[]): ServiceItem[] {
+  return rawItems
+    .map((entry, idx) => {
+      const rec = asRecord(entry)
+      if (!rec) return null
+      const fallback = DEFAULT_SERVICES.items[idx] ?? DEFAULT_SERVICES.items[0]
+      const title = pickOptionalString(rec, ['title', 'name', 'heading'])
+      const body = pickOptionalString(rec, ['body', 'description', 'summary'])
+      if (!title && !body) return null
+      return {
+        icon: pickString(rec, ['icon', 'iconName', 'icon_name'], fallback.icon),
+        title: title || fallback.title,
+        body: body || fallback.body,
+        tag: pickString(rec, ['tag', 'badge', 'label', 'pricingType', 'pricing_type'], fallback.tag),
+      }
+    })
+    .filter((item): item is ServiceItem => item !== null)
+}
+
+function normalizeServices(raw: unknown): ServicesContent {
+  if (Array.isArray(raw)) {
+    const items = normalizeServiceItems(raw)
+    return { ...DEFAULT_SERVICES, items: items.length > 0 ? items : DEFAULT_SERVICES.items }
+  }
+
+  const data = asRecord(raw)
+  if (!data) return DEFAULT_SERVICES
+
+  const rawItems = data.items ?? data.services ?? data.cards ?? data.list
+  const items = Array.isArray(rawItems) ? normalizeServiceItems(rawItems) : []
+
+  return {
+    eyebrow: pickString(data, ['eyebrow', 'kicker'], DEFAULT_SERVICES.eyebrow),
+    title: pickString(data, ['title', 'heading', 'headline'], DEFAULT_SERVICES.title),
+    subtitle: pickString(data, ['subtitle', 'subheadline', 'description'], DEFAULT_SERVICES.subtitle),
+    items: items.length > 0 ? items : DEFAULT_SERVICES.items,
+  }
+}
+
+function normalizeStack(raw: unknown): StackContent {
+  const data = asRecord(raw)
+  if (!data) return DEFAULT_STACK
+
+  const rawGroups = data.groups ?? data.tabs ?? data.categories
+  const groups: StackGroup[] = []
+
+  if (Array.isArray(rawGroups)) {
+    for (const groupEntry of rawGroups) {
+      const rec = asRecord(groupEntry)
+      if (!rec) continue
+      const category = pickOptionalString(rec, ['category', 'name', 'title', 'label'])
+      if (!category) continue
+      const rawItems = Array.isArray(rec.items) ? rec.items : []
+      const items = rawItems
+        .map((item) => {
+          const itemRec = asRecord(item)
+          if (!itemRec) return null
+          const name = pickOptionalString(itemRec, ['name', 'title', 'label'])
+          if (!name) return null
+          return { name, icon: pickString(itemRec, ['icon', 'iconName', 'icon_name'], 'Braces') }
+        })
+        .filter((i): i is StackItem => i !== null)
+      groups.push({ category, items })
+    }
+  } else if (Array.isArray(data.items)) {
+    const grouped = new Map<string, StackItem[]>()
+    for (const entry of data.items) {
+      const rec = asRecord(entry)
+      if (!rec) continue
+      const name = pickOptionalString(rec, ['name', 'title', 'label'])
+      if (!name) continue
+      const category = pickString(rec, ['category', 'group', 'tab'], 'Full-Stack Web')
+      const icon = pickString(rec, ['icon', 'iconName', 'icon_name'], 'Braces')
+      const existing = grouped.get(category) ?? []
+      existing.push({ name, icon })
+      grouped.set(category, existing)
+    }
+    grouped.forEach((items, category) => groups.push({ category, items }))
+  }
+
+  return {
+    eyebrow: pickString(data, ['eyebrow', 'kicker'], DEFAULT_STACK.eyebrow),
+    title: pickString(data, ['title', 'heading', 'headline'], DEFAULT_STACK.title),
+    groups: groups.length > 0 ? groups : DEFAULT_STACK.groups,
+  }
+}
+
+function normalizeAbout(raw: unknown): AboutContent {
+  const data = asRecord(raw)
+  if (!data) return DEFAULT_ABOUT
+
+  let paragraphs = DEFAULT_ABOUT.paragraphs
+  if (Array.isArray(data.paragraphs)) {
+    const parsed = data.paragraphs.map((p) => (typeof p === 'string' ? p.trim() : '')).filter(Boolean)
+    if (parsed.length > 0) paragraphs = parsed
+  } else {
+    const bio = pickOptionalString(data, ['bio', 'body', 'description', 'content'])
+    if (bio) {
+      const split = bio
+        .split(/\r?\n\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+      if (split.length > 0) paragraphs = split
+    } else {
+      const numbered = [
+        pickOptionalString(data, ['paragraph1', 'paragraph_1']),
+        pickOptionalString(data, ['paragraph2', 'paragraph_2']),
+        pickOptionalString(data, ['paragraph3', 'paragraph_3']),
+      ].filter(Boolean)
+      if (numbered.length > 0) paragraphs = numbered
+    }
+  }
+
+  return {
+    eyebrow: pickString(data, ['eyebrow', 'kicker'], DEFAULT_ABOUT.eyebrow),
+    title: pickString(data, ['title', 'headline', 'heading'], DEFAULT_ABOUT.title),
+    paragraphs,
+    headshotUrl: pickOptionalString(
+      data,
+      ['headshotUrl', 'headshot_url', 'imageUrl', 'image_url', 'avatarUrl', 'avatar_url'],
+      '',
+    ),
+    headshotAlt: pickString(data, ['headshotAlt', 'headshot_alt', 'imageAlt', 'image_alt'], DEFAULT_ABOUT.headshotAlt),
+    caption: pickString(data, ['caption', 'figcaption', 'locationCaption', 'location_caption'], DEFAULT_ABOUT.caption),
+  }
+}
+
+function extractSocialUrl(data: UnknownRecord, platform: string): string {
+  const direct = pickOptionalString(data, [`${platform}Url`, `${platform}_url`, platform])
+  if (direct) return direct
+
+  const nested = asRecord(data.socialLinks ?? data.social_links ?? data.socials)
+  if (nested) {
+    const fromObj = pickOptionalString(nested, [platform, `${platform}Url`, `${platform}_url`])
+    if (fromObj) return fromObj
+  }
+
+  const list = data.socialLinks ?? data.social_links ?? data.socials
+  if (Array.isArray(list)) {
+    for (const item of list) {
+      const rec = asRecord(item)
+      if (!rec) continue
+      const label = pickOptionalString(rec, ['platform', 'label', 'name', 'key']).toLowerCase()
+      if (label === platform.toLowerCase()) {
+        const url = pickOptionalString(rec, ['url', 'href', 'link', 'value'])
+        if (url) return url
+      }
+    }
+  }
+
+  return ''
+}
+
+function normalizeSocialLinks(data: UnknownRecord, fallbacks: { githubUrl: string; linkedinUrl: string; email: string; whatsappUrl: string }): SocialLinkItem[] {
+  const rawList = data.socialLinks ?? data.social_links ?? data.socials
+  if (Array.isArray(rawList)) {
+    const parsed = rawList
+      .map((entry, idx) => {
+        const rec = asRecord(entry)
+        if (!rec) return null
+        const label = pickOptionalString(rec, ['label', 'name', 'platform'])
+        const url = pickOptionalString(rec, ['url', 'href', 'link', 'value'])
+        if (!label || !url) return null
+        const platform = pickString(rec, ['platform', 'key', 'label'], 'globe').toLowerCase()
+        return {
+          id: pickString(rec, ['id'], `${platform}-${idx}`),
+          label,
+          platform,
+          url,
+        }
+      })
+      .filter((item): item is SocialLinkItem => item !== null)
+
+    if (parsed.length > 0) return parsed
+  }
+
+  return [
+    { id: 'github', label: 'GitHub', platform: 'github', url: fallbacks.githubUrl },
+    { id: 'linkedin', label: 'LinkedIn', platform: 'linkedin', url: fallbacks.linkedinUrl },
+    { id: 'email', label: 'Email', platform: 'email', url: `mailto:${fallbacks.email}` },
+    { id: 'whatsapp', label: 'WhatsApp', platform: 'whatsapp', url: fallbacks.whatsappUrl },
+  ]
+}
+
+function normalizeFooter(raw: unknown): FooterContent {
+  const data = asRecord(raw)
+  if (!data) return DEFAULT_FOOTER
+
+  const githubUrl = extractSocialUrl(data, 'github') || DEFAULT_FOOTER.githubUrl
+  const linkedinUrl = extractSocialUrl(data, 'linkedin') || DEFAULT_FOOTER.linkedinUrl
+  const whatsappUrl =
+    pickOptionalString(data, ['whatsappUrl', 'whatsapp_url']) ||
+    extractSocialUrl(data, 'whatsapp') ||
+    DEFAULT_FOOTER.whatsappUrl
+  const rawEmail = pickOptionalString(data, ['email', 'contactEmail', 'contact_email']) || extractSocialUrl(data, 'email')
+  const email = rawEmail ? rawEmail.replace(/^mailto:/i, '') : DEFAULT_FOOTER.email
+
+  return {
+    eyebrow: pickString(data, ['eyebrow', 'kicker'], DEFAULT_FOOTER.eyebrow),
+    title: pickString(data, ['title', 'headline', 'heading', 'ctaHeadline', 'cta_headline'], DEFAULT_FOOTER.title),
+    subtitle: pickString(data, ['subtitle', 'subheadline', 'description', 'ctaSubtext', 'cta_subtext'], DEFAULT_FOOTER.subtitle),
+    navCtaText: pickString(data, ['navCtaText', 'nav_cta_text'], DEFAULT_FOOTER.navCtaText),
+    bookingCtaText: pickString(
+      data,
+      ['bookingCtaText', 'booking_cta_text', 'ctaText', 'cta_text', 'primaryCtaText', 'primary_cta_text'],
+      DEFAULT_FOOTER.bookingCtaText,
+    ),
+    whatsappCtaText: pickString(data, ['whatsappCtaText', 'whatsapp_cta_text'], DEFAULT_FOOTER.whatsappCtaText),
+    copyEmailText: pickString(data, ['copyEmailText', 'copy_email_text'], DEFAULT_FOOTER.copyEmailText),
+    bookingUrl: pickString(data, ['bookingUrl', 'booking_url', 'calUrl', 'cal_url'], DEFAULT_FOOTER.bookingUrl),
+    whatsappUrl,
+    email,
+    githubUrl,
+    linkedinUrl,
+    socialLinks: normalizeSocialLinks(data, { githubUrl, linkedinUrl, email, whatsappUrl }),
+    headshotUrl: pickOptionalString(data, ['headshotUrl', 'headshot_url', 'avatarUrl', 'avatar_url'], ''),
+    copyright: pickString(data, ['copyright', 'copyrightText', 'copyright_text'], DEFAULT_FOOTER.copyright),
+  }
+}
+
+function normalizeProjectRow(row: UnknownRecord, idx: number): ProjectItem | null {
+  if (row.is_published === false || row.is_active === false || row.visible === false) {
+    return null
+  }
+
+  const title = pickOptionalString(row, ['title', 'name'])
+  if (!title) return null
+
+  const badge = pickString(row, ['badge', 'tag', 'status_badge', 'label'], 'PROJECT')
+  const explicitTone = pickOptionalString(row, ['badge_tone', 'badgeTone'], '').toLowerCase()
+  const inferredTone: 'brand' | 'neutral' =
+    explicitTone === 'brand' || (!explicitTone && /live|saas|featured/i.test(badge)) ? 'brand' : 'neutral'
+
+  const categoryRaw = pickOptionalString(row, ['category'], '')
+  const rawTags = pickStringArray(row.tags ?? row.categories ?? categoryRaw, [categoryRaw || 'Web'])
+  const tags = categoryRaw && !rawTags.includes(categoryRaw) ? [categoryRaw, ...rawTags] : rawTags
+  const category = categoryRaw || tags[0] || 'Web'
+
+  const chips = pickStringArray(row.chips ?? row.tech_stack ?? row.stack ?? row.technologies, [])
+  const liveUrl = pickOptionalString(row, ['live_url', 'liveUrl', 'url', 'website_url'])
+
+  return {
+    id: String(row.id ?? row.slug ?? `project-${idx}`),
+    title,
+    badge,
+    badgeTone: inferredTone,
+    role: pickString(row, ['role', 'subtitle'], 'Full-Stack Builder'),
+    category,
+    tags,
+    problem: pickOptionalString(row, ['problem', 'challenge', 'summary'], ''),
+    solution: pickOptionalString(row, ['solution', 'description', 'approach'], ''),
+    solutionHighlight: pickOptionalString(row, ['solution_highlight', 'solutionHighlight'], '') || undefined,
+    impact: pickOptionalString(row, ['impact', 'result', 'outcome'], ''),
+    videoLabel: pickString(row, ['video_label', 'videoLabel', 'walkthrough_label'], 'Watch Walkthrough (Loom)'),
+    loomUrl: pickOptionalString(row, ['loom_url', 'loomUrl', 'video_url', 'videoUrl'], ''),
+    previewType: pickOptionalString(row, ['preview_type', 'previewType', 'slug'], '') || undefined,
+    imageUrl: pickOptionalString(row, ['image_url', 'imageUrl', 'thumbnail_url', 'thumbnailUrl', 'preview_image_url'], ''),
+    chips,
+    liveUrl: liveUrl || undefined,
+    sortOrder: typeof row.sort_order === 'number' ? row.sort_order : idx + 1,
+  }
+}
+
+export async function fetchPortfolioData(): Promise<PortfolioData> {
+  if (!supabase) {
+    return DEFAULT_PORTFOLIO_DATA
+  }
+
+  try {
+    const [contentResult, projectsResult] = await Promise.all([
+      supabase
+        .from('site_content')
+        .select('section_key, data')
+        .in('section_key', ['hero', 'services', 'stack', 'about', 'footer']),
+      supabase.from('projects').select('*').order('sort_order', { ascending: true }),
+    ])
+
+    let hero = DEFAULT_HERO
+    let services = DEFAULT_SERVICES
+    let stack = DEFAULT_STACK
+    let about = DEFAULT_ABOUT
+    let footer = DEFAULT_FOOTER
+
+    if (!contentResult.error && Array.isArray(contentResult.data)) {
+      const sectionMap = new Map<string, unknown>()
+      for (const row of contentResult.data) {
+        if (row && typeof row.section_key === 'string') {
+          sectionMap.set(row.section_key, row.data)
+        }
+      }
+
+      if (sectionMap.has('hero')) hero = normalizeHero(sectionMap.get('hero'))
+      if (sectionMap.has('services')) services = normalizeServices(sectionMap.get('services'))
+      if (sectionMap.has('stack')) stack = normalizeStack(sectionMap.get('stack'))
+      if (sectionMap.has('about')) about = normalizeAbout(sectionMap.get('about'))
+      if (sectionMap.has('footer')) footer = normalizeFooter(sectionMap.get('footer'))
+    } else if (contentResult.error) {
+      console.warn('Supabase site_content fetch failed, using fallback content:', contentResult.error.message)
+    }
+
+    const resolvedBookingUrl =
+      footer.bookingUrl !== DEFAULT_FOOTER.bookingUrl
+        ? footer.bookingUrl
+        : hero.bookingUrl || footer.bookingUrl || DEFAULT_FOOTER.bookingUrl
+    const resolvedHeadshotUrl = about.headshotUrl || footer.headshotUrl || ''
+
+    hero = {
+      ...hero,
+      bookingUrl: hero.bookingUrl || resolvedBookingUrl,
+    }
+    about = {
+      ...about,
+      headshotUrl: resolvedHeadshotUrl,
+    }
+    footer = {
+      ...footer,
+      bookingUrl: resolvedBookingUrl,
+      headshotUrl: resolvedHeadshotUrl,
+    }
+
+    let projects = DEFAULT_PROJECTS
+    if (!projectsResult.error && Array.isArray(projectsResult.data)) {
+      const normalized = projectsResult.data
+        .map((row, idx) => {
+          const rec = asRecord(row)
+          return rec ? normalizeProjectRow(rec, idx) : null
+        })
+        .filter((p): p is ProjectItem => p !== null)
+
+      if (normalized.length > 0) {
+        projects = normalized
+      }
+    } else if (projectsResult.error) {
+      console.warn('Supabase projects fetch failed, using fallback projects:', projectsResult.error.message)
+    }
+
+    return { hero, services, stack, about, footer, projects }
+  } catch (err) {
+    console.warn('Failed to load portfolio data from Supabase, using fallback content:', err)
+    return DEFAULT_PORTFOLIO_DATA
+  }
+}
+
+/* -------------------------- admin helpers -------------------------- */
+
+export type AdminPortfolioState = {
+  portfolio: PortfolioData
+  isSiteContentEmpty: boolean
+  isProjectsEmpty: boolean
+}
+
+export async function fetchAdminPortfolioState(): Promise<AdminPortfolioState> {
+  const portfolio = await fetchPortfolioData()
+  if (!supabase) {
+    return { portfolio, isSiteContentEmpty: false, isProjectsEmpty: false }
+  }
+
+  const [contentRes, projectsRes] = await Promise.all([
+    supabase.from('site_content').select('section_key'),
+    supabase.from('projects').select('id'),
+  ])
+
+  const isSiteContentEmpty = !contentRes.error && Array.isArray(contentRes.data) && contentRes.data.length === 0
+  const isProjectsEmpty = !projectsRes.error && Array.isArray(projectsRes.data) && projectsRes.data.length === 0
+
+  return {
+    portfolio: {
+      ...portfolio,
+      projects: isProjectsEmpty ? [] : portfolio.projects,
+    },
+    isSiteContentEmpty,
+    isProjectsEmpty,
+  }
+}
+
+export async function upsertSiteContentSection(sectionKey: 'hero' | 'services' | 'stack' | 'about' | 'footer', data: unknown) {
+  if (!supabase) throw new Error('Supabase is not configured.')
+  const { error } = await supabase.from('site_content').upsert({ section_key: sectionKey, data }, { onConflict: 'section_key' })
+  if (error) throw new Error(error.message)
+}
+
+export async function uploadPortfolioAsset(file: File, folder: 'headshots' | 'projects'): Promise<string> {
+  if (!supabase) throw new Error('Supabase is not configured.')
+  const ext = file.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '') || 'png'
+  const safeBase = file.name
+    .replace(/\.[^/.]+$/, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 40)
+  const filePath = `${folder}/${Date.now()}-${safeBase || 'asset'}.${ext}`
+
+  const { error: uploadError } = await supabase.storage.from('portfolio-assets').upload(filePath, file, {
+    cacheControl: '3600',
+    upsert: true,
+  })
+  if (uploadError) throw new Error(uploadError.message)
+
+  const { data } = supabase.storage.from('portfolio-assets').getPublicUrl(filePath)
+  return data.publicUrl
+}
+
+export type ProjectPayload = {
+  title: string
+  category: string
+  tag: string
+  role: string
+  problem: string
+  solution: string
+  impact: string
+  tech_stack: string[]
+  live_url: string | null
+  loom_url: string | null
+  image_url: string | null
+  sort_order: number
+}
+
+export function toProjectPayload(project: Omit<ProjectItem, 'id'>, sortOrder?: number): ProjectPayload {
+  return {
+    title: project.title.trim(),
+    category: project.category.trim() || 'Web',
+    tag: project.badge.trim() || 'PROJECT',
+    role: project.role.trim(),
+    problem: project.problem.trim(),
+    solution: project.solution.trim(),
+    impact: project.impact.trim(),
+    tech_stack: project.chips.map((c) => c.trim()).filter(Boolean),
+    live_url: project.liveUrl?.trim() || null,
+    loom_url: project.loomUrl.trim() || null,
+    image_url: project.imageUrl?.trim() || null,
+    sort_order: sortOrder ?? project.sortOrder,
+  }
+}
+
+export async function createProjectRow(payload: ProjectPayload): Promise<ProjectItem> {
+  if (!supabase) throw new Error('Supabase is not configured.')
+  const { data, error } = await supabase.from('projects').insert(payload).select('*').single()
+  if (error) throw new Error(error.message)
+  const normalized = normalizeProjectRow(data as UnknownRecord, payload.sort_order)
+  if (!normalized) throw new Error('Created project returned unexpected shape.')
+  return normalized
+}
+
+export async function updateProjectRow(id: string, payload: Partial<ProjectPayload>): Promise<ProjectItem> {
+  if (!supabase) throw new Error('Supabase is not configured.')
+  const { data, error } = await supabase.from('projects').update(payload).eq('id', id).select('*').single()
+  if (error) throw new Error(error.message)
+  const normalized = normalizeProjectRow(data as UnknownRecord, payload.sort_order ?? 1)
+  if (!normalized) throw new Error('Updated project returned unexpected shape.')
+  return normalized
+}
+
+export async function deleteProjectRow(id: string): Promise<void> {
+  if (!supabase) throw new Error('Supabase is not configured.')
+  const { error } = await supabase.from('projects').delete().eq('id', id)
+  if (error) throw new Error(error.message)
+}
+
+export async function persistProjectOrder(projects: ProjectItem[]): Promise<void> {
+  if (!supabase) throw new Error('Supabase is not configured.')
+  await Promise.all(
+    projects.map(async (project, index) => {
+      const { error } = await supabase!.from('projects').update({ sort_order: index + 1 }).eq('id', project.id)
+      if (error) throw new Error(error.message)
+    }),
+  )
+}
+
+export async function seedInitialPortfolioData(): Promise<void> {
+  if (!supabase) throw new Error('Supabase is not configured.')
+
+  const siteContentRows = [
+    { section_key: 'hero', data: DEFAULT_HERO },
+    { section_key: 'services', data: DEFAULT_SERVICES },
+    { section_key: 'stack', data: DEFAULT_STACK },
+    { section_key: 'about', data: DEFAULT_ABOUT },
+    { section_key: 'footer', data: DEFAULT_FOOTER },
+  ]
+
+  const { error: contentError } = await supabase
+    .from('site_content')
+    .upsert(siteContentRows, { onConflict: 'section_key' })
+  if (contentError) throw new Error(contentError.message)
+
+  const { data: existingProjects, error: checkError } = await supabase.from('projects').select('id').limit(1)
+  if (checkError) throw new Error(checkError.message)
+
+  if (!existingProjects || existingProjects.length === 0) {
+    const projectPayloads = DEFAULT_PROJECTS.map((p, index) => toProjectPayload(p, index + 1))
+    const { error: projectsError } = await supabase.from('projects').insert(projectPayloads)
+    if (projectsError) throw new Error(projectsError.message)
+  }
+}
