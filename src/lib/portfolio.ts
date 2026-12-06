@@ -261,13 +261,13 @@ export type PortfolioData = {
 export const DEFAULT_SITE_META: SiteMetaContent = {
   brandName: 'Sabbir.',
   monogram: 'S',
-  siteTitle: 'Md Sabbir Hossan — Full-Stack Web & AI Automation Builder',
+  siteTitle: 'Sabbir Hossan — Full-Stack Web & AI Automation Builder',
 }
 
 export const DEFAULT_SEO_SETTINGS: SeoSettingsContent = {
-  siteTitle: 'Md Sabbir Hossan — Full-Stack Web & AI Automation Builder',
+  siteTitle: 'Sabbir Hossan — Full-Stack Web & AI Automation Builder',
   metaDescription:
-    'Explore Md Sabbir Hossan’s portfolio of custom web apps, business websites, and AI automation for founders and businesses seeking efficient, margin-saving systems.',
+    'I build custom web apps, SaaS platforms, and AI automation systems that save time and protect business margins.',
   availableForWork: true,
   availabilityText: '',
   faviconUrl: '/favicon.png',

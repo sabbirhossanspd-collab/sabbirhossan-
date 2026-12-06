@@ -2492,6 +2492,8 @@ function PortfolioHomeInner() {
     setMetaTag('meta[property="og:title"]', 'property', 'og:title', resolvedTitle)
     setMetaTag('meta[property="og:description"]', 'property', 'og:description', portfolio.seoSettings.metaDescription)
     setMetaTag('meta[property="og:image"]', 'property', 'og:image', portfolio.seoSettings.ogImageUrl)
+    setMetaTag('meta[name="twitter:title"]', 'name', 'twitter:title', resolvedTitle)
+    setMetaTag('meta[name="twitter:description"]', 'name', 'twitter:description', portfolio.seoSettings.metaDescription)
     setMetaTag('meta[name="twitter:image"]', 'name', 'twitter:image', portfolio.seoSettings.ogImageUrl)
 
     if (portfolio.seoSettings.faviconUrl) {
