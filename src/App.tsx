@@ -1180,10 +1180,15 @@ function Work({
   const [filter, setFilter] = useState<string>(allLabel)
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
   const trackRef = useRef<HTMLDivElement | null>(null)
+  const isPointerDownRef = useRef(false)
+  const dragMovedRef = useRef(false)
+  const dragStartXRef = useRef(0)
+  const dragStartScrollLeftRef = useRef(0)
+  const [isDragging, setIsDragging] = useState(false)
+  const [isHovered, setIsHovered] = useState(false)
+  const [isTouching, setIsTouching] = useState(false)
   const [scrollState, setScrollState] = useState({
     hasOverflow: false,
-    canScrollLeft: false,
-    canScrollRight: false,
     activeIndex: 0,
   })
 
@@ -1208,24 +1213,19 @@ function Work({
     const el = trackRef.current
     if (!el) return
     const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth)
-    const hasOverflow = maxScroll > 6
-    const canScrollLeft = el.scrollLeft > 6
-    const canScrollRight = el.scrollLeft < maxScroll - 6
+    const hasOverflow = maxScroll > 8
 
     const step = getCardStep(el)
     let activeIndex = step > 0 ? Math.round(el.scrollLeft / step) : 0
-    if (hasOverflow && el.scrollLeft >= maxScroll - 6) {
+    if (hasOverflow && el.scrollLeft >= maxScroll - 10) {
       activeIndex = Math.max(0, visible.length - 1)
     }
     activeIndex = Math.max(0, Math.min(visible.length - 1, activeIndex))
 
     setScrollState((prev) =>
-      prev.hasOverflow === hasOverflow &&
-      prev.canScrollLeft === canScrollLeft &&
-      prev.canScrollRight === canScrollRight &&
-      prev.activeIndex === activeIndex
+      prev.hasOverflow === hasOverflow && prev.activeIndex === activeIndex
         ? prev
-        : { hasOverflow, canScrollLeft, canScrollRight, activeIndex },
+        : { hasOverflow, activeIndex },
     )
   }, [getCardStep, visible.length])
 
@@ -1246,18 +1246,95 @@ function Work({
     }
   }, [updateScrollState, activeFilter, visible.length])
 
+  const stepCarousel = useCallback(
+    (direction: -1 | 1) => {
+      const el = trackRef.current
+      if (!el) return
+      const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth)
+      if (maxScroll <= 8) return
+      const step = getCardStep(el)
+
+      if (direction === 1) {
+        if (el.scrollLeft >= maxScroll - 12) {
+          el.scrollTo({ left: 0, behavior: 'smooth' })
+        } else {
+          el.scrollBy({ left: step, behavior: 'smooth' })
+        }
+      } else {
+        if (el.scrollLeft <= 12) {
+          el.scrollTo({ left: maxScroll, behavior: 'smooth' })
+        } else {
+          el.scrollBy({ left: -step, behavior: 'smooth' })
+        }
+      }
+    },
+    [getCardStep],
+  )
+
+  useEffect(() => {
+    if (!scrollState.hasOverflow || isHovered || isTouching || isDragging || selectedProjectId !== null) {
+      return
+    }
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      return
+    }
+
+    const intervalId = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return
+      stepCarousel(1)
+    }, 4500)
+
+    return () => window.clearInterval(intervalId)
+  }, [scrollState.hasOverflow, isHovered, isTouching, isDragging, selectedProjectId, stepCarousel])
+
+  useEffect(() => {
+    const handleWindowMouseMove = (e: MouseEvent) => {
+      if (!isPointerDownRef.current) return
+      const el = trackRef.current
+      if (!el) return
+      const delta = e.pageX - dragStartXRef.current
+      if (Math.abs(delta) > 5) {
+        dragMovedRef.current = true
+        setIsDragging(true)
+        el.scrollLeft = dragStartScrollLeftRef.current - delta
+      }
+    }
+
+    const handleWindowMouseUp = () => {
+      if (!isPointerDownRef.current) return
+      isPointerDownRef.current = false
+      setIsDragging(false)
+      if (dragMovedRef.current) {
+        window.setTimeout(() => {
+          dragMovedRef.current = false
+        }, 80)
+      }
+    }
+
+    window.addEventListener('mousemove', handleWindowMouseMove)
+    window.addEventListener('mouseup', handleWindowMouseUp)
+    return () => {
+      window.removeEventListener('mousemove', handleWindowMouseMove)
+      window.removeEventListener('mouseup', handleWindowMouseUp)
+    }
+  }, [])
+
+  const handleTrackMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return
+    if ((e.target as HTMLElement).closest('button, a')) return
+    const el = trackRef.current
+    if (!el) return
+    isPointerDownRef.current = true
+    dragMovedRef.current = false
+    dragStartXRef.current = e.pageX
+    dragStartScrollLeftRef.current = el.scrollLeft
+  }
+
   const handleFilterChange = (nextFilter: string) => {
     setFilter(nextFilter)
     if (trackRef.current) {
       trackRef.current.scrollTo({ left: 0, behavior: 'smooth' })
     }
-  }
-
-  const scrollByCard = (direction: -1 | 1) => {
-    const el = trackRef.current
-    if (!el) return
-    const step = getCardStep(el)
-    el.scrollBy({ left: direction * step, behavior: 'smooth' })
   }
 
   const scrollToCard = (index: number) => {
@@ -1285,81 +1362,90 @@ function Work({
           title={isBn ? BN_COPY.work.title : workMeta.title}
         />
 
-        <Reveal delay={0.05} className="mt-8 flex flex-col items-center justify-between gap-4 md:grid md:grid-cols-[1fr_auto_1fr] md:items-center">
-          <div className="hidden md:block" aria-hidden="true" />
-
-          <div className="flex justify-center">
-            <PillTabs
-              tabs={filters}
-              active={activeFilter}
-              onChange={handleFilterChange}
-              layoutId="work-filter"
-              renderLabel={(tab) => (isBn ? (BN_COPY.work.filterLabels[tab] ?? tab) : tab)}
-            />
-          </div>
-
-          <div
-            className={`flex items-center justify-end gap-2 transition-opacity duration-200 ${
-              scrollState.hasOverflow ? 'opacity-100' : 'pointer-events-none opacity-0'
-            }`}
-          >
-            <button
-              type="button"
-              onClick={() => scrollByCard(-1)}
-              disabled={!scrollState.canScrollLeft}
-              aria-label="Scroll to previous project"
-              className="flex h-10 w-10 items-center justify-center rounded-full border border-line bg-white text-ink shadow-[0_1px_2px_rgba(17,22,20,0.04)] transition-colors hover:border-ink/30 hover:bg-paper disabled:cursor-not-allowed disabled:opacity-35"
-            >
-              <ArrowLeft size={16} />
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollByCard(1)}
-              disabled={!scrollState.canScrollRight}
-              aria-label="Scroll to next project"
-              className="flex h-10 w-10 items-center justify-center rounded-full border border-line bg-white text-ink shadow-[0_1px_2px_rgba(17,22,20,0.04)] transition-colors hover:border-ink/30 hover:bg-paper disabled:cursor-not-allowed disabled:opacity-35"
-            >
-              <ArrowRight size={16} />
-            </button>
-          </div>
+        <Reveal delay={0.05} className="mt-8 flex justify-center">
+          <PillTabs
+            tabs={filters}
+            active={activeFilter}
+            onChange={handleFilterChange}
+            layoutId="work-filter"
+            renderLabel={(tab) => (isBn ? (BN_COPY.work.filterLabels[tab] ?? tab) : tab)}
+          />
         </Reveal>
 
         <div
-          ref={trackRef}
-          onScroll={updateScrollState}
-          className="no-scrollbar mt-10 flex snap-x snap-mandatory items-stretch gap-6 overflow-x-auto scroll-smooth pb-2"
+          className="relative mt-10"
+          onMouseEnter={() => setIsHovered(true)}
+          onMouseLeave={() => setIsHovered(false)}
+          onTouchStart={() => setIsTouching(true)}
+          onTouchEnd={() => setIsTouching(false)}
+          onTouchCancel={() => setIsTouching(false)}
         >
-          <AnimatePresence mode="popLayout">
-            {localizedVisible.map((p) => (
-              <ProjectCard
-                key={p.id}
-                p={p}
-                onOpenCaseStudy={(proj) => setSelectedProjectId(proj.id)}
-                className="w-[85vw] shrink-0 snap-start sm:w-[360px] lg:w-[380px]"
-              />
-            ))}
-          </AnimatePresence>
-        </div>
+          {scrollState.hasOverflow && (
+            <>
+              <button
+                type="button"
+                onClick={() => stepCarousel(-1)}
+                aria-label="Previous project"
+                className="absolute top-1/2 left-2 z-20 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-neutral-200 bg-white text-ink shadow-md transition hover:bg-neutral-900 hover:text-white sm:-left-4 sm:h-11 sm:w-11 lg:-left-5"
+              >
+                <ArrowLeft size={17} />
+              </button>
+              <button
+                type="button"
+                onClick={() => stepCarousel(1)}
+                aria-label="Next project"
+                className="absolute top-1/2 right-2 z-20 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-neutral-200 bg-white text-ink shadow-md transition hover:bg-neutral-900 hover:text-white sm:-right-4 sm:h-11 sm:w-11 lg:-right-5"
+              >
+                <ArrowRight size={17} />
+              </button>
+            </>
+          )}
 
-        {scrollState.hasOverflow && localizedVisible.length > 1 && (
-          <div className="mt-6 flex items-center justify-center gap-2" aria-label="Project carousel pagination">
-            {localizedVisible.map((p, idx) => {
-              const isActive = idx === scrollState.activeIndex
-              return (
-                <button
+          <div
+            ref={trackRef}
+            onScroll={updateScrollState}
+            onMouseDown={handleTrackMouseDown}
+            className={`no-scrollbar -mx-4 flex items-stretch gap-6 overflow-x-auto px-4 py-2 scroll-pl-4 sm:-mx-6 sm:px-6 sm:scroll-pl-6 ${
+              isDragging
+                ? 'cursor-grabbing select-none'
+                : 'cursor-grab snap-x snap-mandatory scroll-smooth'
+            }`}
+          >
+            <AnimatePresence mode="popLayout">
+              {localizedVisible.map((p) => (
+                <ProjectCard
                   key={p.id}
-                  type="button"
-                  onClick={() => scrollToCard(idx)}
-                  aria-label={`Show project ${idx + 1}: ${p.title}`}
-                  aria-current={isActive ? 'true' : undefined}
-                  className={`h-2 rounded-full transition-all duration-300 ${
-                    isActive ? 'w-6 bg-ink' : 'w-2 bg-ink/20 hover:bg-ink/40'
-                  }`}
+                  p={p}
+                  onOpenCaseStudy={(proj) => {
+                    if (dragMovedRef.current) return
+                    setSelectedProjectId(proj.id)
+                  }}
+                  className="w-[85vw] shrink-0 snap-start sm:w-[360px] lg:w-[380px]"
                 />
-              )
-            })}
+              ))}
+            </AnimatePresence>
           </div>
-        )}
+
+          {scrollState.hasOverflow && localizedVisible.length > 1 && (
+            <div className="mt-6 flex items-center justify-center gap-2" aria-label="Project carousel pagination">
+              {localizedVisible.map((p, idx) => {
+                const isActive = idx === scrollState.activeIndex
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => scrollToCard(idx)}
+                    aria-label={`Show project ${idx + 1}: ${p.title}`}
+                    aria-current={isActive ? 'true' : undefined}
+                    className={`h-2 rounded-full transition-all duration-300 ${
+                      isActive ? 'w-6 bg-ink' : 'w-2 bg-ink/20 hover:bg-ink/40'
+                    }`}
+                  />
+                )
+              })}
+            </div>
+          )}
+        </div>
       </div>
       <CaseStudyModal
         project={selectedProject}
