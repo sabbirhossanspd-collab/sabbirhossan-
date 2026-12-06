@@ -156,10 +156,22 @@ const NAV_LINKS = [
 ]
 
 function Monogram({ letter = 'S' }: { letter?: string }) {
+  const [imgFailed, setImgFailed] = useState(false)
+  if (imgFailed) {
+    return (
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-ink font-display text-[17px] font-extrabold tracking-[-0.04em] text-white">
+        {letter}
+      </span>
+    )
+  }
   return (
-    <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-ink font-display text-[17px] font-extrabold tracking-[-0.04em] text-white">
-      {letter}
-    </span>
+    <img
+      src="/logo.png"
+      alt=""
+      aria-hidden="true"
+      onError={() => setImgFailed(true)}
+      className="h-9 w-9 shrink-0 rounded-[10px] object-contain"
+    />
   )
 }
 

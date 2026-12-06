@@ -339,10 +339,21 @@ function dhakaDateTimeLocalToUtcIso(value: string): string | null {
 }
 
 function AdminMonogram() {
+  const [imgFailed, setImgFailed] = useState(false)
+  if (imgFailed) {
+    return (
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-ink font-display text-[17px] font-extrabold tracking-[-0.04em] text-white">
+        S
+      </span>
+    )
+  }
   return (
-    <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-ink font-display text-[17px] font-extrabold tracking-[-0.04em] text-white">
-      S
-    </span>
+    <img
+      src="/logo.png"
+      alt="Brand logo"
+      onError={() => setImgFailed(true)}
+      className="h-9 w-9 shrink-0 rounded-[10px] object-contain"
+    />
   )
 }
 
