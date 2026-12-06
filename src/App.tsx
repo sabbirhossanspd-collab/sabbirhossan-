@@ -908,48 +908,49 @@ function Work({
 
 /* ------------------------------ stack ------------------------------ */
 
+const DEFAULT_STACK_GROUP_FALLBACK_ICONS = ['layers', 'database', 'bot'] as const
+
 function Stack({ stack }: { stack: StackContent }) {
-  const categories = stack.groups.map((g) => g.category)
-  const [tab, setTab] = useState<string>(categories[0] ?? 'Full-Stack Web')
-  const activeTab = categories.includes(tab) ? tab : (categories[0] ?? '')
-  const activeGroup = stack.groups.find((g) => g.category === activeTab) ?? stack.groups[0]
-
   return (
-    <section id="stack" className="bg-paper pb-24">
+    <section id="stack" className="bg-paper pb-16 md:pb-20">
       <div className={container}>
-        <div className="border-t border-line pt-16 md:pt-20">
+        <div className="border-t border-line pt-14 md:pt-16">
           <SectionHeading eyebrow={stack.eyebrow} title={stack.title} />
-          <Reveal delay={0.05} className="mt-8 flex justify-center">
-            <PillTabs tabs={categories} active={activeTab} onChange={setTab} layoutId="stack-tab" />
-          </Reveal>
 
-          <div className="mt-10 min-h-[120px]">
-            <AnimatePresence mode="wait">
-              <motion.ul
-                key={activeTab}
-                className="flex flex-wrap justify-center gap-3"
-                initial="hidden"
-                animate="show"
-                exit="exit"
-                variants={{
-                  show: { transition: { staggerChildren: 0.04 } },
-                  exit: { opacity: 0, transition: { duration: 0.15 } },
-                }}
+          <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-3">
+            {stack.groups.map((group, idx) => (
+              <article
+                key={group.category}
+                className="flex flex-col rounded-2xl border border-line bg-white p-6 transition-colors hover:border-ink/20"
               >
-                {(activeGroup?.items ?? []).map(({ name, icon }) => (
-                  <motion.li
-                    key={name}
-                    variants={{ hidden: { opacity: 0, y: 10 }, show: { opacity: 1, y: 0 } }}
-                    className="group flex h-[112px] w-[calc(33.333%-8px)] flex-col items-center justify-center gap-3 rounded-xl border border-line bg-white px-2 transition-colors hover:border-ink/20 sm:w-[136px]"
-                  >
-                    <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-paper text-ink transition-colors group-hover:bg-brand-tint group-hover:text-brand">
-                      {renderPortfolioIcon(icon, 20, 'braces')}
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-tint text-brand">
+                  {renderPortfolioIcon(
+                    group.icon ?? DEFAULT_STACK_GROUP_FALLBACK_ICONS[idx % DEFAULT_STACK_GROUP_FALLBACK_ICONS.length],
+                    20,
+                    DEFAULT_STACK_GROUP_FALLBACK_ICONS[idx % DEFAULT_STACK_GROUP_FALLBACK_ICONS.length],
+                  )}
+                </span>
+
+                <h3 className="mt-4 font-display text-lg font-bold tracking-[-0.02em] text-ink">
+                  {group.category}
+                </h3>
+
+                {group.subtitle && (
+                  <p className="mt-1.5 text-sm leading-relaxed text-body">{group.subtitle}</p>
+                )}
+
+                <div className="mt-5 flex flex-wrap gap-2">
+                  {group.items.map((item) => (
+                    <span
+                      key={item.name}
+                      className="rounded-full border border-line bg-paper px-3 py-1 font-mono text-[11.5px] font-medium text-ink"
+                    >
+                      {item.name}
                     </span>
-                    <span className="text-center font-mono text-[11.5px] leading-tight text-ink">{name}</span>
-                  </motion.li>
-                ))}
-              </motion.ul>
-            </AnimatePresence>
+                  ))}
+                </div>
+              </article>
+            ))}
           </div>
         </div>
       </div>

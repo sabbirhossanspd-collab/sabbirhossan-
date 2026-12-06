@@ -2867,21 +2867,40 @@ export default function AdminPage() {
                 {stack.groups.map((group, groupIdx) => (
                   <div key={groupIdx} className="rounded-2xl border border-line bg-paper p-5">
                     <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex-1 sm:max-w-xs">
-                        <label className={labelClass}>Category Tab Name</label>
-                        <input
-                          type="text"
-                          value={group.category}
-                          onChange={(e) =>
-                            setStack((prev) => ({
-                              ...prev,
-                              groups: prev.groups.map((g, gi) =>
-                                gi === groupIdx ? { ...g, category: e.target.value } : g,
-                              ),
-                            }))
-                          }
-                          className={inputClass}
-                        />
+                      <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div>
+                          <label className={labelClass}>Card Title</label>
+                          <input
+                            type="text"
+                            value={group.category}
+                            onChange={(e) =>
+                              setStack((prev) => ({
+                                ...prev,
+                                groups: prev.groups.map((g, gi) =>
+                                  gi === groupIdx ? { ...g, category: e.target.value } : g,
+                                ),
+                              }))
+                            }
+                            className={inputClass}
+                          />
+                        </div>
+                        <div>
+                          <label className={labelClass}>Card Subtitle</label>
+                          <input
+                            type="text"
+                            value={group.subtitle ?? ''}
+                            onChange={(e) =>
+                              setStack((prev) => ({
+                                ...prev,
+                                groups: prev.groups.map((g, gi) =>
+                                  gi === groupIdx ? { ...g, subtitle: e.target.value } : g,
+                                ),
+                              }))
+                            }
+                            placeholder="1-line summary..."
+                            className={inputClass}
+                          />
+                        </div>
                       </div>
 
                       <div className="flex items-center gap-2">

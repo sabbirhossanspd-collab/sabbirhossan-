@@ -102,6 +102,8 @@ export type StackItem = {
 
 export type StackGroup = {
   category: string
+  subtitle?: string
+  icon?: string
   items: StackItem[]
 }
 
@@ -363,31 +365,44 @@ export const DEFAULT_STACK: StackContent = {
   title: 'What I build with',
   groups: [
     {
-      category: 'Full-Stack Web',
+      category: 'Web & Full-Stack',
+      subtitle: 'Fast interfaces and production-ready SaaS apps.',
+      icon: 'Layers',
       items: [
         { name: 'Next.js', icon: 'Braces' },
         { name: 'React', icon: 'Atom' },
         { name: 'TypeScript', icon: 'FileCode2' },
         { name: 'Tailwind CSS', icon: 'Wind' },
-        { name: 'Supabase', icon: 'Database' },
-        { name: 'Vercel', icon: 'Triangle' },
-      ],
-    },
-    {
-      category: 'AI & Automation',
-      items: [
-        { name: 'n8n', icon: 'Workflow' },
-        { name: 'Meta Graph API', icon: 'Network' },
-        { name: 'Webhooks', icon: 'Webhook' },
-        { name: 'AI Workflows', icon: 'Bot' },
-      ],
-    },
-    {
-      category: 'UI & Cloud',
-      items: [
+        { name: 'PWA', icon: 'Smartphone' },
         { name: 'Figma', icon: 'PenTool' },
-        { name: 'GitHub', icon: 'Github' },
-        { name: 'Hostinger', icon: 'Server' },
+      ],
+    },
+    {
+      category: 'Backend & Cloud',
+      subtitle: 'Serverless databases, auth, and global edge hosting.',
+      icon: 'Database',
+      items: [
+        { name: 'Supabase', icon: 'Database' },
+        { name: 'PostgreSQL', icon: 'Database' },
+        { name: 'Vercel', icon: 'Triangle' },
+        { name: 'Cloudflare', icon: 'Globe' },
+        { name: 'Cloudinary', icon: 'Server' },
+        { name: 'REST APIs', icon: 'Webhook' },
+      ],
+    },
+    {
+      category: 'AI, RAG & Automation',
+      subtitle: 'Custom knowledge bots, agents, and automated workflows.',
+      icon: 'Bot',
+      items: [
+        { name: 'RAG Pipelines', icon: 'BrainCircuit' },
+        { name: 'Supabase pgvector', icon: 'Database' },
+        { name: 'OpenAI / Gemini / Claude', icon: 'Sparkles' },
+        { name: 'AI Agents & Vision', icon: 'Bot' },
+        { name: 'n8n', icon: 'Workflow' },
+        { name: 'Webhooks & Cron', icon: 'Webhook' },
+        { name: 'Meta Graph API', icon: 'Network' },
+        { name: 'CRM & Sheets Sync', icon: 'Table' },
       ],
     },
   ],
@@ -787,7 +802,10 @@ function normalizeStack(raw: unknown): StackContent {
           return { name, icon: pickString(itemRec, ['icon', 'iconName', 'icon_name'], 'Braces') }
         })
         .filter((i): i is StackItem => i !== null)
-      groups.push({ category, items })
+      if (items.length === 0) continue
+      const subtitle = pickOptionalString(rec, ['subtitle', 'description', 'summary'], '') || undefined
+      const icon = pickOptionalString(rec, ['icon', 'iconName', 'icon_name'], '') || undefined
+      groups.push({ category, ...(subtitle ? { subtitle } : {}), ...(icon ? { icon } : {}), items })
     }
   } else if (Array.isArray(data.items)) {
     const grouped = new Map<string, StackItem[]>()
