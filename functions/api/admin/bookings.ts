@@ -1,22 +1,14 @@
-interface Env {
-  CAL_API_KEY?: string
-  SUPABASE_URL?: string
-  SUPABASE_ANON_KEY?: string
-  VITE_SUPABASE_URL?: string
-  VITE_SUPABASE_ANON_KEY?: string
-  ADMIN_EMAIL?: string
-}
-
-interface CfContext {
-  request: Request
-  env: Env
-}
-
-declare const process:
-  | {
-      env?: Record<string, string | undefined>
-    }
-  | undefined
+import {
+  CAL_API_BASE,
+  CAL_API_VERSION,
+  asRecord,
+  asString,
+  extractCalErrorMessage,
+  getCalApiKey,
+  jsonResponse,
+  verifyAdminRequest,
+  type CfContext,
+} from '../../_shared/calAdmin'
 
 type NormalizedBookingStatus = 'Accepted' | 'Pending' | 'Cancelled'
 
@@ -31,30 +23,6 @@ export interface NormalizedBooking {
   status: NormalizedBookingStatus
   rawStatus: string
   joinUrl: string
-}
-
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: {
-      'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'no-store, no-cache, must-revalidate',
-    },
-  })
-}
-
-function readEnv(env: Env, key: keyof Env): string {
-  const procVal = typeof process !== 'undefined' ? process.env?.[key] : undefined
-  const cfVal = env[key]
-  return (procVal || cfVal || '').trim()
-}
-
-function asRecord(val: unknown): Record<string, unknown> | null {
-  return val && typeof val === 'object' && !Array.isArray(val) ? (val as Record<string, unknown>) : null
-}
-
-function asString(val: unknown): string {
-  return typeof val === 'string' ? val.trim() : ''
 }
 
 function isHttpUrl(val: string): boolean {
@@ -151,65 +119,18 @@ export const onRequest = async (context: CfContext): Promise<Response> => {
     return jsonResponse({ error: 'Method not allowed' }, 405)
   }
 
-  // 1. Verify existing Supabase admin authentication
-  const authHeader = request.headers.get('Authorization') || ''
-  const tokenMatch = authHeader.match(/^Bearer\s+(.+)$/i)
-  const accessToken = tokenMatch?.[1]?.trim() || ''
-  if (!accessToken) {
-    return jsonResponse({ error: 'Missing admin authentication token.' }, 401)
-  }
+  const authCheck = await verifyAdminRequest(request, env)
+  if (!authCheck.ok) return authCheck.response
 
-  const supabaseUrl = (readEnv(env, 'SUPABASE_URL') || readEnv(env, 'VITE_SUPABASE_URL')).replace(/\/+$/, '')
-  const supabaseAnonKey = readEnv(env, 'SUPABASE_ANON_KEY') || readEnv(env, 'VITE_SUPABASE_ANON_KEY')
-
-  if (!supabaseUrl || !supabaseAnonKey) {
-    return jsonResponse({ error: 'Server Supabase credentials are not configured.' }, 500)
-  }
+  const keyCheck = getCalApiKey(env)
+  if (!keyCheck.ok) return keyCheck.response
 
   try {
-    const authRes = await fetch(`${supabaseUrl}/auth/v1/user`, {
-      headers: {
-        apikey: supabaseAnonKey,
-        Authorization: `Bearer ${accessToken}`,
-        Accept: 'application/json',
-      },
-      signal: AbortSignal.timeout(4000),
-    })
-
-    if (!authRes.ok) {
-      return jsonResponse({ error: 'Unauthorized admin session.' }, 401)
-    }
-
-    const user = asRecord(await authRes.json())
-    const userId = asString(user?.id)
-    const userEmail = asString(user?.email)
-    const expectedAdminEmail = readEnv(env, 'ADMIN_EMAIL')
-
-    if (!userId) {
-      return jsonResponse({ error: 'Unauthorized admin session.' }, 401)
-    }
-    if (expectedAdminEmail && userEmail.toLowerCase() !== expectedAdminEmail.toLowerCase()) {
-      return jsonResponse({ error: 'Forbidden.' }, 403)
-    }
-  } catch {
-    return jsonResponse({ error: 'Unable to verify admin session.' }, 401)
-  }
-
-  // 2. Read server-only CAL_API_KEY and call Cal.com v2 API
-  const calApiKey = readEnv(env, 'CAL_API_KEY')
-  if (!calApiKey) {
-    return jsonResponse(
-      { error: 'CAL_API_KEY is not set. Add it to your Cloudflare Pages environment variables.' },
-      503,
-    )
-  }
-
-  try {
-    const calRes = await fetch('https://api.cal.com/v2/bookings', {
+    const calRes = await fetch(`${CAL_API_BASE}/bookings`, {
       method: 'GET',
       headers: {
-        Authorization: `Bearer ${calApiKey}`,
-        'cal-api-version': '2024-08-13',
+        Authorization: `Bearer ${keyCheck.key}`,
+        'cal-api-version': CAL_API_VERSION,
         Accept: 'application/json',
       },
       signal: AbortSignal.timeout(8000),
@@ -217,11 +138,7 @@ export const onRequest = async (context: CfContext): Promise<Response> => {
 
     const calJson = asRecord(await calRes.json().catch(() => null))
     if (!calRes.ok) {
-      const errMsg =
-        asString(asRecord(calJson?.error)?.message) ||
-        asString(calJson?.message) ||
-        `Cal.com API responded with status ${calRes.status}`
-      return jsonResponse({ error: errMsg }, 502)
+      return jsonResponse({ error: extractCalErrorMessage(calJson, calRes.status) }, 502)
     }
 
     const rawData = calJson?.data

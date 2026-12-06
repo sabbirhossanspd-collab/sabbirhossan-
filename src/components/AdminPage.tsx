@@ -32,6 +32,7 @@ import {
 } from 'lucide-react'
 import {
   DEFAULT_PORTFOLIO_DATA,
+  cancelAdminBooking,
   createProjectRow,
   deleteLeadRow,
   deletePortfolioAssetByUrl,
@@ -44,6 +45,7 @@ import {
   fetchPublicReviewsForAdmin,
   importPortfolioBackup,
   persistProjectOrder,
+  rescheduleAdminBooking,
   seedDefaultProjects,
   seedInitialPortfolioData,
   setPublicReviewApproval,
@@ -304,6 +306,38 @@ function formatDhakaDateTime(iso: string): string {
   }).format(date)
 }
 
+function isoToDhakaDateTimeLocal(iso: string): string {
+  if (!iso) return ''
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Dhaka',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date)
+
+  const getPart = (type: string) => parts.find((p) => p.type === type)?.value ?? ''
+  const y = getPart('year')
+  const m = getPart('month')
+  const d = getPart('day')
+  const h = getPart('hour') === '24' ? '00' : getPart('hour')
+  const min = getPart('minute')
+  return y && m && d && h && min ? `${y}-${m}-${d}T${h}:${min}` : ''
+}
+
+function dhakaDateTimeLocalToUtcIso(value: string): string | null {
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  const normalized = trimmed.length === 16 ? `${trimmed}:00+06:00` : `${trimmed}+06:00`
+  const date = new Date(normalized)
+  if (Number.isNaN(date.getTime())) return null
+  return date.toISOString()
+}
+
 function AdminMonogram() {
   return (
     <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-ink font-display text-[17px] font-extrabold tracking-[-0.04em] text-white">
@@ -432,6 +466,14 @@ export default function AdminPage() {
   const [bookingsError, setBookingsError] = useState('')
   const [bookingsLoadedOnce, setBookingsLoadedOnce] = useState(false)
   const [bookingFilter, setBookingFilter] = useState<'upcoming' | 'past'>('upcoming')
+  const [cancelBookingTarget, setCancelBookingTarget] = useState<AdminBookingItem | null>(null)
+  const [cancelReasonInput, setCancelReasonInput] = useState('')
+  const [cancellingBooking, setCancellingBooking] = useState(false)
+  const [rescheduleBookingTarget, setRescheduleBookingTarget] = useState<AdminBookingItem | null>(null)
+  const [rescheduleDateTimeInput, setRescheduleDateTimeInput] = useState('')
+  const [rescheduleReasonInput, setRescheduleReasonInput] = useState('')
+  const [reschedulingBooking, setReschedulingBooking] = useState(false)
+  const [rescheduleModalError, setRescheduleModalError] = useState('')
   const [analytics, setAnalytics] = useState<AnalyticsSummary>({
     tableExists: false,
     totalViews: 0,
@@ -578,6 +620,63 @@ export default function AdminPage() {
       loadBookings()
     }
   }, [activeTab, session, bookingsLoadedOnce, bookingsLoading, loadBookings])
+
+  const openCancelBookingModal = (booking: AdminBookingItem) => {
+    setCancelBookingTarget(booking)
+    setCancelReasonInput('')
+  }
+
+  const openRescheduleBookingModal = (booking: AdminBookingItem) => {
+    setRescheduleBookingTarget(booking)
+    setRescheduleDateTimeInput(isoToDhakaDateTimeLocal(booking.startTime))
+    setRescheduleReasonInput('')
+    setRescheduleModalError('')
+  }
+
+  const handleConfirmCancelBooking = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!cancelBookingTarget || !session?.access_token) return
+    setCancellingBooking(true)
+    try {
+      const targetUid = cancelBookingTarget.uid || cancelBookingTarget.id
+      await cancelAdminBooking(session.access_token, targetUid, cancelReasonInput)
+      showToast('success', `Cancelled booking with ${cancelBookingTarget.clientName}.`)
+      setCancelBookingTarget(null)
+      setCancelReasonInput('')
+      await loadBookings()
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Failed to cancel booking.')
+    } finally {
+      setCancellingBooking(false)
+    }
+  }
+
+  const handleConfirmRescheduleBooking = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!rescheduleBookingTarget || !session?.access_token) return
+    const utcIso = dhakaDateTimeLocalToUtcIso(rescheduleDateTimeInput)
+    if (!utcIso) {
+      setRescheduleModalError('Please choose a valid date and time in Asia/Dhaka timezone.')
+      return
+    }
+
+    setReschedulingBooking(true)
+    setRescheduleModalError('')
+    try {
+      const targetUid = rescheduleBookingTarget.uid || rescheduleBookingTarget.id
+      await rescheduleAdminBooking(session.access_token, targetUid, utcIso, rescheduleReasonInput)
+      showToast('success', `Rescheduled booking with ${rescheduleBookingTarget.clientName}.`)
+      setRescheduleBookingTarget(null)
+      setRescheduleReasonInput('')
+      await loadBookings()
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to reschedule booking.'
+      setRescheduleModalError(msg)
+      showToast('error', msg)
+    } finally {
+      setReschedulingBooking(false)
+    }
+  }
 
   const handleLogin = async (e: FormEvent) => {
     e.preventDefault()
@@ -3751,14 +3850,14 @@ export default function AdminPage() {
                     </div>
                   ) : (
                     <div className="mt-6 overflow-x-auto rounded-2xl border border-line">
-                      <table className="w-full min-w-[680px] border-collapse text-left">
+                      <table className="w-full min-w-[780px] border-collapse text-left">
                         <thead>
                           <tr className="border-b border-line bg-paper font-mono text-[11px] tracking-[0.06em] text-muted uppercase">
                             <th className="px-4 py-3 font-medium">Client Name</th>
                             <th className="px-4 py-3 font-medium">Email</th>
                             <th className="px-4 py-3 font-medium">Date &amp; Time (Asia/Dhaka)</th>
                             <th className="px-4 py-3 font-medium">Status</th>
-                            <th className="px-4 py-3 text-right font-medium">Meeting</th>
+                            <th className="px-4 py-3 text-right font-medium">Actions</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-line bg-white text-sm">
@@ -3769,6 +3868,7 @@ export default function AdminPage() {
                                 : booking.status === 'Pending'
                                   ? 'border-amber-200 bg-amber-50 text-amber-800'
                                   : 'border-red-200 bg-red-50 text-red-700'
+                            const canModifyBooking = bookingFilter === 'upcoming' && booking.status !== 'Cancelled'
 
                             return (
                               <tr key={booking.id} className="transition-colors hover:bg-paper/60">
@@ -3803,22 +3903,45 @@ export default function AdminPage() {
                                   </span>
                                 </td>
                                 <td className="px-4 py-3.5 text-right align-middle">
-                                  {booking.joinUrl && booking.status !== 'Cancelled' ? (
-                                    <a
-                                      href={booking.joinUrl}
-                                      target="_blank"
-                                      rel="noreferrer"
-                                      className="inline-flex items-center gap-1.5 rounded-full bg-ink px-3.5 py-1.5 text-xs font-medium whitespace-nowrap text-white transition-colors hover:bg-brand"
-                                    >
-                                      <Video size={13} />
-                                      Join Meet
-                                      <ArrowUpRight size={13} />
-                                    </a>
-                                  ) : (
-                                    <span className="font-mono text-xs text-muted">
-                                      {booking.status === 'Cancelled' ? 'Cancelled' : 'No link'}
-                                    </span>
-                                  )}
+                                  <div className="inline-flex flex-wrap items-center justify-end gap-2">
+                                    {booking.joinUrl && booking.status !== 'Cancelled' ? (
+                                      <a
+                                        href={booking.joinUrl}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="inline-flex items-center gap-1.5 rounded-full bg-ink px-3.5 py-1.5 text-xs font-medium whitespace-nowrap text-white transition-colors hover:bg-brand"
+                                      >
+                                        <Video size={13} />
+                                        Join Meet
+                                        <ArrowUpRight size={13} />
+                                      </a>
+                                    ) : !canModifyBooking ? (
+                                      <span className="font-mono text-xs text-muted">
+                                        {booking.status === 'Cancelled' ? 'Cancelled' : 'No link'}
+                                      </span>
+                                    ) : null}
+
+                                    {canModifyBooking && (
+                                      <>
+                                        <button
+                                          type="button"
+                                          onClick={() => openRescheduleBookingModal(booking)}
+                                          className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-xs font-medium whitespace-nowrap text-ink transition-colors hover:border-ink/25 hover:bg-paper"
+                                        >
+                                          <Pencil size={12} />
+                                          Edit
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => openCancelBookingModal(booking)}
+                                          className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-xs font-medium whitespace-nowrap text-body transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+                                        >
+                                          <X size={12} />
+                                          Cancel
+                                        </button>
+                                      </>
+                                    )}
+                                  </div>
                                 </td>
                               </tr>
                             )
@@ -3830,6 +3953,203 @@ export default function AdminPage() {
                 </section>
               )
             })()}
+
+            {/* Cancel Booking Confirmation Modal */}
+            <AnimatePresence>
+              {cancelBookingTarget && (
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  onClick={() => {
+                    if (!cancellingBooking) setCancelBookingTarget(null)
+                  }}
+                  className="fixed inset-0 z-50 flex items-center justify-center bg-ink/60 p-4 backdrop-blur-sm"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Cancel booking"
+                >
+                  <motion.form
+                    initial={{ opacity: 0, y: 16, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 10, scale: 0.98 }}
+                    transition={{ duration: 0.22 }}
+                    onClick={(e) => e.stopPropagation()}
+                    onSubmit={handleConfirmCancelBooking}
+                    className="w-full max-w-[460px] rounded-3xl border border-line bg-white p-6 shadow-xl"
+                  >
+                    <div className="flex items-start justify-between gap-4 border-b border-line pb-4">
+                      <div>
+                        <p className="font-mono text-[11px] tracking-[0.08em] text-red-600 uppercase">
+                          Cancel Scheduled Call
+                        </p>
+                        <h3 className="mt-1 text-xl text-ink">{cancelBookingTarget.clientName}</h3>
+                        <p className="mt-1 font-mono text-xs text-muted">
+                          {formatDhakaDateTime(cancelBookingTarget.startTime)} · Asia/Dhaka
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={cancellingBooking}
+                        onClick={() => setCancelBookingTarget(null)}
+                        aria-label="Close cancel modal"
+                        className="flex h-9 w-9 items-center justify-center rounded-full border border-line text-ink hover:bg-paper disabled:opacity-50"
+                      >
+                        <X size={16} />
+                      </button>
+                    </div>
+
+                    <div className="mt-5 space-y-4">
+                      <p className="text-sm text-body">
+                        This will cancel the Cal.com meeting and notify the attendee via email.
+                      </p>
+                      <div>
+                        <label className={labelClass}>Cancellation Reason (Optional)</label>
+                        <input
+                          type="text"
+                          value={cancelReasonInput}
+                          onChange={(e) => setCancelReasonInput(e.target.value)}
+                          placeholder="Cancelled by host"
+                          disabled={cancellingBooking}
+                          className={inputClass}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="mt-6 flex flex-wrap justify-end gap-2.5 border-t border-line pt-4">
+                      <button
+                        type="button"
+                        disabled={cancellingBooking}
+                        onClick={() => setCancelBookingTarget(null)}
+                        className={secondaryBtnClass}
+                      >
+                        Keep Booking
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={cancellingBooking}
+                        className="inline-flex items-center justify-center gap-2 rounded-full bg-red-600 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {cancellingBooking ? <Loader2 size={15} className="animate-spin" /> : <X size={15} />}
+                        {cancellingBooking ? 'Cancelling...' : 'Confirm Cancel'}
+                      </button>
+                    </div>
+                  </motion.form>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* Reschedule Booking Modal */}
+            <AnimatePresence>
+              {rescheduleBookingTarget && (
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  onClick={() => {
+                    if (!reschedulingBooking) setRescheduleBookingTarget(null)
+                  }}
+                  className="fixed inset-0 z-50 flex items-center justify-center bg-ink/60 p-4 backdrop-blur-sm"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Reschedule booking"
+                >
+                  <motion.form
+                    initial={{ opacity: 0, y: 16, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 10, scale: 0.98 }}
+                    transition={{ duration: 0.22 }}
+                    onClick={(e) => e.stopPropagation()}
+                    onSubmit={handleConfirmRescheduleBooking}
+                    className="w-full max-w-[480px] rounded-3xl border border-line bg-white p-6 shadow-xl"
+                  >
+                    <div className="flex items-start justify-between gap-4 border-b border-line pb-4">
+                      <div>
+                        <p className="font-mono text-[11px] tracking-[0.08em] text-brand uppercase">
+                          Reschedule Call
+                        </p>
+                        <h3 className="mt-1 text-xl text-ink">{rescheduleBookingTarget.clientName}</h3>
+                        <p className="mt-1 font-mono text-xs text-muted">
+                          Current: {formatDhakaDateTime(rescheduleBookingTarget.startTime)} (Asia/Dhaka)
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={reschedulingBooking}
+                        onClick={() => setRescheduleBookingTarget(null)}
+                        aria-label="Close reschedule modal"
+                        className="flex h-9 w-9 items-center justify-center rounded-full border border-line text-ink hover:bg-paper disabled:opacity-50"
+                      >
+                        <X size={16} />
+                      </button>
+                    </div>
+
+                    <div className="mt-5 space-y-4">
+                      <div>
+                        <label className={labelClass}>New Date &amp; Time (Asia/Dhaka, UTC+06)</label>
+                        <input
+                          type="datetime-local"
+                          required
+                          value={rescheduleDateTimeInput}
+                          onChange={(e) => {
+                            setRescheduleDateTimeInput(e.target.value)
+                            setRescheduleModalError('')
+                          }}
+                          disabled={reschedulingBooking}
+                          className={inputClass}
+                        />
+                        {(() => {
+                          const previewUtc = dhakaDateTimeLocalToUtcIso(rescheduleDateTimeInput)
+                          return previewUtc ? (
+                            <p className="mt-1.5 font-mono text-[11px] text-muted">
+                              {formatDhakaDateTime(previewUtc)} Asia/Dhaka · {previewUtc}
+                            </p>
+                          ) : null
+                        })()}
+                      </div>
+
+                      <div>
+                        <label className={labelClass}>Rescheduling Reason (Optional)</label>
+                        <input
+                          type="text"
+                          value={rescheduleReasonInput}
+                          onChange={(e) => setRescheduleReasonInput(e.target.value)}
+                          placeholder="Rescheduled by host"
+                          disabled={reschedulingBooking}
+                          className={inputClass}
+                        />
+                      </div>
+
+                      {rescheduleModalError && (
+                        <div className="flex items-start gap-2.5 rounded-2xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
+                          <AlertCircle size={15} className="mt-0.5 shrink-0" />
+                          <span>{rescheduleModalError}</span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="mt-6 flex flex-wrap justify-end gap-2.5 border-t border-line pt-4">
+                      <button
+                        type="button"
+                        disabled={reschedulingBooking}
+                        onClick={() => setRescheduleBookingTarget(null)}
+                        className={secondaryBtnClass}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={reschedulingBooking}
+                        className={primaryBtnClass}
+                      >
+                        {reschedulingBooking ? <Loader2 size={15} className="animate-spin" /> : <Calendar size={15} />}
+                        {reschedulingBooking ? 'Rescheduling...' : 'Save New Time'}
+                      </button>
+                    </div>
+                  </motion.form>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         )}
 

@@ -1739,3 +1739,62 @@ export async function fetchAdminBookings(accessToken: string): Promise<AdminBook
 
   return Array.isArray(payload?.bookings) ? payload.bookings : []
 }
+
+async function postAdminBookingAction(
+  accessToken: string,
+  uid: string,
+  action: 'cancel' | 'reschedule',
+  body: Record<string, unknown>,
+  fallbackError: string,
+): Promise<void> {
+  if (!accessToken) {
+    throw new Error('Admin session expired. Please log in again.')
+  }
+
+  const res = await fetch(`/api/admin/bookings/${encodeURIComponent(uid)}/${action}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify(body),
+  })
+
+  const payload = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null
+  if (!res.ok) {
+    throw new Error(payload?.error || `${fallbackError} (HTTP ${res.status}).`)
+  }
+}
+
+export async function cancelAdminBooking(
+  accessToken: string,
+  uid: string,
+  cancellationReason?: string,
+): Promise<void> {
+  await postAdminBookingAction(
+    accessToken,
+    uid,
+    'cancel',
+    { cancellationReason: cancellationReason?.trim() || 'Cancelled by host' },
+    'Failed to cancel booking',
+  )
+}
+
+export async function rescheduleAdminBooking(
+  accessToken: string,
+  uid: string,
+  startIsoUtc: string,
+  reschedulingReason?: string,
+): Promise<void> {
+  await postAdminBookingAction(
+    accessToken,
+    uid,
+    'reschedule',
+    {
+      start: startIsoUtc,
+      reschedulingReason: reschedulingReason?.trim() || 'Rescheduled by host',
+    },
+    'Failed to reschedule booking',
+  )
+}
