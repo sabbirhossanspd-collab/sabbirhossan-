@@ -1,6 +1,8 @@
-import { lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import {
+  ArrowLeft,
+  ArrowRight,
   ArrowUp,
   ArrowUpRight,
   Calendar,
@@ -670,7 +672,15 @@ function ProjectPreview({ p }: { p: ProjectItem }) {
 
 const DEFAULT_WORK_FILTERS = ['All', 'SaaS', 'Web', 'AI & Automation'] as const
 
-function ProjectCard({ p, onOpenCaseStudy }: { p: ProjectItem; onOpenCaseStudy: (p: ProjectItem) => void }) {
+function ProjectCard({
+  p,
+  onOpenCaseStudy,
+  className = '',
+}: {
+  p: ProjectItem
+  onOpenCaseStudy: (p: ProjectItem) => void
+  className?: string
+}) {
   const statusLabel = p.status || p.badge
   const tagline = p.tagline || p.impact || p.problem
 
@@ -685,7 +695,7 @@ function ProjectCard({ p, onOpenCaseStudy }: { p: ProjectItem; onOpenCaseStudy: 
         trackAnalyticsEvent('project_click', `Case Study: ${p.title}`)
         onOpenCaseStudy(p)
       }}
-      className="group flex cursor-pointer flex-col rounded-3xl border border-line bg-white p-5 transition-colors hover:border-ink/20 md:p-6"
+      className={`group flex cursor-pointer flex-col rounded-3xl border border-line bg-white p-5 transition-colors hover:border-ink/20 md:p-6 ${className}`}
     >
       <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-line bg-paper">
         <div className="absolute inset-0 transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.03]">
@@ -1062,6 +1072,13 @@ function Work({
   const allLabel = workMeta.allFilterLabel || 'All'
   const [filter, setFilter] = useState<string>(allLabel)
   const [selectedProject, setSelectedProject] = useState<ProjectItem | null>(null)
+  const trackRef = useRef<HTMLDivElement | null>(null)
+  const [scrollState, setScrollState] = useState({
+    hasOverflow: false,
+    canScrollLeft: false,
+    canScrollRight: false,
+    activeIndex: 0,
+  })
 
   const baseTabs = workMeta.filterTabs.length > 0 ? workMeta.filterTabs : [...DEFAULT_WORK_FILTERS.slice(1)]
   const projectTabs = Array.from(new Set(projects.flatMap((p) => [p.filterTag, ...p.tags]))).filter(Boolean)
@@ -1074,21 +1091,150 @@ function Work({
   const activeFilter = filters.includes(filter) ? filter : allLabel
   const visible = projects.filter((p) => activeFilter === allLabel || matchesProjectFilter(p, activeFilter))
 
+  const getCardStep = useCallback((el: HTMLDivElement): number => {
+    const firstCard = el.firstElementChild as HTMLElement | null
+    const gap = 24 // matches gap-6
+    return (firstCard?.offsetWidth || 380) + gap
+  }, [])
+
+  const updateScrollState = useCallback(() => {
+    const el = trackRef.current
+    if (!el) return
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth)
+    const hasOverflow = maxScroll > 6
+    const canScrollLeft = el.scrollLeft > 6
+    const canScrollRight = el.scrollLeft < maxScroll - 6
+
+    const step = getCardStep(el)
+    let activeIndex = step > 0 ? Math.round(el.scrollLeft / step) : 0
+    if (hasOverflow && el.scrollLeft >= maxScroll - 6) {
+      activeIndex = Math.max(0, visible.length - 1)
+    }
+    activeIndex = Math.max(0, Math.min(visible.length - 1, activeIndex))
+
+    setScrollState((prev) =>
+      prev.hasOverflow === hasOverflow &&
+      prev.canScrollLeft === canScrollLeft &&
+      prev.canScrollRight === canScrollRight &&
+      prev.activeIndex === activeIndex
+        ? prev
+        : { hasOverflow, canScrollLeft, canScrollRight, activeIndex },
+    )
+  }, [getCardStep, visible.length])
+
+  useEffect(() => {
+    const el = trackRef.current
+    if (!el) return
+    const raf = requestAnimationFrame(updateScrollState)
+    const timer = window.setTimeout(updateScrollState, 320)
+
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateScrollState) : null
+    ro?.observe(el)
+    window.addEventListener('resize', updateScrollState)
+    return () => {
+      cancelAnimationFrame(raf)
+      window.clearTimeout(timer)
+      ro?.disconnect()
+      window.removeEventListener('resize', updateScrollState)
+    }
+  }, [updateScrollState, activeFilter, visible.length])
+
+  const handleFilterChange = (nextFilter: string) => {
+    setFilter(nextFilter)
+    if (trackRef.current) {
+      trackRef.current.scrollTo({ left: 0, behavior: 'smooth' })
+    }
+  }
+
+  const scrollByCard = (direction: -1 | 1) => {
+    const el = trackRef.current
+    if (!el) return
+    const step = getCardStep(el)
+    el.scrollBy({ left: direction * step, behavior: 'smooth' })
+  }
+
+  const scrollToCard = (index: number) => {
+    const el = trackRef.current
+    if (!el) return
+    const step = getCardStep(el)
+    const targetLeft = index === visible.length - 1 ? el.scrollWidth - el.clientWidth : index * step
+    el.scrollTo({ left: Math.max(0, targetLeft), behavior: 'smooth' })
+  }
+
   return (
     <section id="work" className="bg-paper py-24">
       <div className={container}>
         <SectionHeading eyebrow={workMeta.eyebrow} title={workMeta.title} />
-        <Reveal delay={0.05} className="mt-8 flex justify-center">
-          <PillTabs tabs={filters} active={activeFilter} onChange={setFilter} layoutId="work-filter" />
+
+        <Reveal delay={0.05} className="mt-8 flex flex-col items-center justify-between gap-4 md:grid md:grid-cols-[1fr_auto_1fr] md:items-center">
+          <div className="hidden md:block" aria-hidden="true" />
+
+          <div className="flex justify-center">
+            <PillTabs tabs={filters} active={activeFilter} onChange={handleFilterChange} layoutId="work-filter" />
+          </div>
+
+          <div
+            className={`flex items-center justify-end gap-2 transition-opacity duration-200 ${
+              scrollState.hasOverflow ? 'opacity-100' : 'pointer-events-none opacity-0'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => scrollByCard(-1)}
+              disabled={!scrollState.canScrollLeft}
+              aria-label="Scroll to previous project"
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-line bg-white text-ink shadow-[0_1px_2px_rgba(17,22,20,0.04)] transition-colors hover:border-ink/30 hover:bg-paper disabled:cursor-not-allowed disabled:opacity-35"
+            >
+              <ArrowLeft size={16} />
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollByCard(1)}
+              disabled={!scrollState.canScrollRight}
+              aria-label="Scroll to next project"
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-line bg-white text-ink shadow-[0_1px_2px_rgba(17,22,20,0.04)] transition-colors hover:border-ink/30 hover:bg-paper disabled:cursor-not-allowed disabled:opacity-35"
+            >
+              <ArrowRight size={16} />
+            </button>
+          </div>
         </Reveal>
 
-        <motion.div layout className="mt-12 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+        <div
+          ref={trackRef}
+          onScroll={updateScrollState}
+          className="no-scrollbar mt-10 flex snap-x snap-mandatory items-stretch gap-6 overflow-x-auto scroll-smooth pb-2"
+        >
           <AnimatePresence mode="popLayout">
             {visible.map((p) => (
-              <ProjectCard key={p.id} p={p} onOpenCaseStudy={setSelectedProject} />
+              <ProjectCard
+                key={p.id}
+                p={p}
+                onOpenCaseStudy={setSelectedProject}
+                className="w-[85vw] shrink-0 snap-start sm:w-[360px] lg:w-[380px]"
+              />
             ))}
           </AnimatePresence>
-        </motion.div>
+        </div>
+
+        {scrollState.hasOverflow && visible.length > 1 && (
+          <div className="mt-6 flex items-center justify-center gap-2" aria-label="Project carousel pagination">
+            {visible.map((p, idx) => {
+              const isActive = idx === scrollState.activeIndex
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => scrollToCard(idx)}
+                  aria-label={`Show project ${idx + 1}: ${p.title}`}
+                  aria-current={isActive ? 'true' : undefined}
+                  className={`h-2 rounded-full transition-all duration-300 ${
+                    isActive ? 'w-6 bg-ink' : 'w-2 bg-ink/20 hover:bg-ink/40'
+                  }`}
+                />
+              )
+            })}
+          </div>
+        )}
       </div>
       <CaseStudyModal
         project={selectedProject}
