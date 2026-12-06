@@ -20,6 +20,8 @@ import {
   X,
 } from 'lucide-react'
 import { GithubIcon, InstagramIcon, LinkedinIcon, WhatsappIcon, XIcon, YoutubeIcon } from './components/BrandIcons'
+import { LanguageProvider, useLanguage } from './i18n/LanguageContext'
+import { BN_COPY, getBnProjectTranslation } from './i18n/translations'
 import { renderPortfolioIcon } from './lib/icons'
 import {
   DEFAULT_PORTFOLIO_DATA,
@@ -83,11 +85,13 @@ function PillTabs<T extends string>({
   active,
   onChange,
   layoutId,
+  renderLabel,
 }: {
   tabs: readonly T[]
   active: T
   onChange: (t: T) => void
   layoutId: string
+  renderLabel?: (t: T) => string
 }) {
   return (
     <div className="inline-flex max-w-full flex-wrap justify-center gap-1 rounded-full border border-line bg-white p-1 shadow-[0_1px_2px_rgba(17,22,20,0.04)]">
@@ -110,7 +114,7 @@ function PillTabs<T extends string>({
                 transition={{ type: 'spring', stiffness: 420, damping: 34 }}
               />
             )}
-            <span className="relative">{t}</span>
+            <span className="relative whitespace-nowrap">{renderLabel ? renderLabel(t) : t}</span>
           </button>
         )
       })}
@@ -159,6 +163,40 @@ function Monogram({ letter = 'S' }: { letter?: string }) {
   )
 }
 
+function LanguageToggle({ compact = false }: { compact?: boolean }) {
+  const { lang, setLang } = useLanguage()
+  return (
+    <div
+      role="group"
+      aria-label="Language switch"
+      className={`inline-flex shrink-0 items-center rounded-full border border-line bg-paper p-0.5 ${
+        compact ? 'text-[11px]' : 'text-xs'
+      }`}
+    >
+      <button
+        type="button"
+        onClick={() => setLang('en')}
+        aria-pressed={lang === 'en'}
+        className={`rounded-full font-medium transition-colors ${compact ? 'px-2 py-1' : 'px-2.5 py-1'} ${
+          lang === 'en' ? 'bg-ink text-white' : 'text-muted hover:text-ink'
+        }`}
+      >
+        EN
+      </button>
+      <button
+        type="button"
+        onClick={() => setLang('bn')}
+        aria-pressed={lang === 'bn'}
+        className={`rounded-full font-medium transition-colors ${compact ? 'px-2 py-1' : 'px-2.5 py-1'} ${
+          lang === 'bn' ? 'bg-ink text-white' : 'text-muted hover:text-ink'
+        }`}
+      >
+        বাং
+      </button>
+    </div>
+  )
+}
+
 function Navbar({
   siteMeta,
   bookingUrl,
@@ -170,9 +208,14 @@ function Navbar({
   ctaText: string
   mobileCtaText: string
 }) {
+  const { isBn } = useLanguage()
   const [open, setOpen] = useState(false)
   const [scrolled, setScrolled] = useState(false)
   const [active, setActive] = useState('')
+
+  const brandName = isBn ? BN_COPY.navbar.brandName : siteMeta.brandName
+  const navCta = isBn ? BN_COPY.navbar.ctaText : ctaText
+  const mobileCta = isBn ? BN_COPY.navbar.mobileCtaText : mobileCtaText
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 8)
@@ -202,9 +245,11 @@ function Navbar({
       }`}
     >
       <nav className={`${container} flex h-[80px] items-center justify-between lg:grid lg:grid-cols-[1fr_auto_1fr]`}>
-        <a href="#top" className="flex items-center gap-2.5" aria-label={`${siteMeta.brandName} home`}>
+        <a href="#top" className="flex items-center gap-2.5" aria-label={`${brandName} home`}>
           <Monogram letter={siteMeta.monogram} />
-          <span className="font-display text-xl font-bold tracking-[-0.03em] text-ink">{siteMeta.brandName}</span>
+          <span className="font-display text-lg font-bold tracking-[-0.03em] whitespace-nowrap text-ink sm:text-xl">
+            {brandName}
+          </span>
         </a>
 
         <ul className="hidden items-center gap-1 rounded-full border border-line bg-white px-5 py-2.5 shadow-sm lg:flex">
@@ -212,39 +257,43 @@ function Navbar({
             <li key={l.id}>
               <a
                 href={`#${l.id}`}
-                className={`rounded-full px-3 py-1 text-sm font-medium transition-colors ${
+                className={`rounded-full px-3 py-1 text-sm font-medium whitespace-nowrap transition-colors ${
                   active === l.id ? 'text-ink' : 'text-muted hover:text-ink'
                 }`}
               >
-                {l.label}
+                {isBn ? (BN_COPY.navbar.links[l.id] ?? l.label) : l.label}
                 {active === l.id && <span className="ml-1.5 inline-block h-1 w-1 -translate-y-0.5 rounded-full bg-brand" />}
               </a>
             </li>
           ))}
         </ul>
 
-        <div className="hidden justify-end lg:flex">
+        <div className="hidden items-center justify-end gap-2.5 lg:flex">
+          <LanguageToggle />
           <a
             href={bookingUrl}
             target="_blank"
             rel="noreferrer"
             onClick={() => trackAnalyticsEvent('cta_click', 'Navbar: Book a Call')}
-            className="group inline-flex items-center gap-1.5 rounded-full bg-ink px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand"
+            className="group inline-flex items-center gap-1.5 rounded-full bg-ink px-5 py-2.5 text-sm font-medium whitespace-nowrap text-white transition-colors hover:bg-brand"
           >
-            {ctaText}
+            {navCta}
             <ArrowUpRight size={16} className="transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
           </a>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setOpen((o) => !o)}
-          aria-label={open ? 'Close menu' : 'Open menu'}
-          aria-expanded={open}
-          className="flex h-11 w-11 items-center justify-center rounded-full border border-line bg-white text-ink lg:hidden"
-        >
-          {open ? <X size={20} /> : <Menu size={20} />}
-        </button>
+        <div className="flex items-center gap-2 lg:hidden">
+          <LanguageToggle compact />
+          <button
+            type="button"
+            onClick={() => setOpen((o) => !o)}
+            aria-label={open ? 'Close menu' : 'Open menu'}
+            aria-expanded={open}
+            className="flex h-11 w-11 items-center justify-center rounded-full border border-line bg-white text-ink"
+          >
+            {open ? <X size={20} /> : <Menu size={20} />}
+          </button>
+        </div>
       </nav>
 
       <AnimatePresence>
@@ -265,21 +314,25 @@ function Navbar({
                       onClick={() => setOpen(false)}
                       className="flex items-center justify-between border-b border-line py-4 font-display text-lg font-semibold tracking-[-0.02em] text-ink"
                     >
-                      {l.label}
+                      {isBn ? (BN_COPY.navbar.links[l.id] ?? l.label) : l.label}
                       <ArrowUpRight size={18} className="text-muted" />
                     </a>
                   </li>
                 ))}
               </ul>
+              <div className="mt-4 flex items-center justify-between gap-3">
+                <span className="font-mono text-xs text-muted">{isBn ? 'ভাষা / Language' : 'Language'}</span>
+                <LanguageToggle />
+              </div>
               <a
                 href={bookingUrl}
                 target="_blank"
                 rel="noreferrer"
                 onClick={() => trackAnalyticsEvent('cta_click', 'Mobile Menu: Book a Call')}
-                className="mt-5 flex items-center justify-center gap-2 rounded-full bg-ink px-6 py-3.5 text-sm font-medium text-white"
+                className="mt-4 flex items-center justify-center gap-2 rounded-full bg-ink px-6 py-3.5 text-sm font-medium text-white"
               >
                 <Calendar size={16} />
-                {mobileCtaText}
+                {mobileCta}
               </a>
             </div>
           </motion.div>
@@ -292,12 +345,19 @@ function Navbar({
 /* ------------------------------- hero ------------------------------ */
 
 function Hero({ hero, seoSettings, bookingUrl }: { hero: HeroContent; seoSettings: SeoSettingsContent; bookingUrl: string }) {
+  const { isBn } = useLanguage()
   const item = {
     hidden: { opacity: 0, y: 16 },
     show: { opacity: 1, y: 0, transition: { duration: 0.6, ease: [0.22, 1, 0.36, 1] as const } },
   }
   const primaryHref = hero.bookingUrl || bookingUrl
-  const pillText = seoSettings.availabilityText.trim() || hero.eyebrow
+  const pillText = isBn ? BN_COPY.hero.badge : seoSettings.availabilityText.trim() || hero.eyebrow
+  const headline = isBn ? BN_COPY.hero.headline : hero.headline
+  const subtitle = isBn ? BN_COPY.hero.subtitle : hero.subtitle
+  const subtitleHighlight = isBn ? BN_COPY.hero.subtitleHighlight : hero.subtitleHighlight
+  const primaryCtaText = isBn ? BN_COPY.hero.primaryCta : hero.primaryCtaText
+  const secondaryCtaText = isBn ? BN_COPY.hero.secondaryCta : hero.secondaryCtaText
+  const locationText = isBn ? BN_COPY.hero.locationText : hero.locationText
 
   return (
     <section id="top" className="bg-white py-24 md:py-32">
@@ -328,13 +388,15 @@ function Hero({ hero, seoSettings, bookingUrl }: { hero: HeroContent; seoSetting
 
         <motion.h1
           variants={item}
-          className="mt-8 max-w-[840px] text-[36px] leading-[1.08] md:text-[54px] lg:text-[64px] lg:leading-[1.04]"
+          className={`mt-8 max-w-[840px] text-[34px] md:text-[52px] lg:text-[62px] ${
+            isBn ? 'leading-[1.35] lg:leading-[1.28]' : 'leading-[1.08] lg:leading-[1.04]'
+          }`}
         >
-          {hero.headline}
+          {headline}
         </motion.h1>
 
-        <motion.p variants={item} className="mt-6 max-w-[620px] text-base text-body md:text-lg">
-          {renderWithHighlight(hero.subtitle, hero.subtitleHighlight)}
+        <motion.p variants={item} className="mt-6 max-w-[640px] text-base text-body md:text-lg">
+          {renderWithHighlight(subtitle, subtitleHighlight)}
         </motion.p>
 
         <motion.div variants={item} className="mt-10 flex w-full flex-col items-center justify-center gap-3 sm:w-auto sm:flex-row">
@@ -346,18 +408,18 @@ function Hero({ hero, seoSettings, bookingUrl }: { hero: HeroContent; seoSetting
             className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-ink px-7 py-3.5 text-[15px] font-medium text-white transition-colors hover:bg-brand sm:w-auto"
           >
             <Calendar size={17} />
-            {hero.primaryCtaText}
+            {primaryCtaText}
           </a>
           <a
             href={hero.secondaryCtaUrl}
             className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-line bg-white px-7 py-3.5 text-[15px] font-medium text-ink transition-colors hover:border-ink/25 hover:bg-paper sm:w-auto"
           >
-            {hero.secondaryCtaText}
+            {secondaryCtaText}
           </a>
         </motion.div>
 
         <motion.p variants={item} className="mt-8 font-mono text-xs text-muted">
-          {hero.locationText}
+          {locationText}
         </motion.p>
       </motion.div>
     </section>
@@ -672,6 +734,28 @@ function ProjectPreview({ p }: { p: ProjectItem }) {
 
 const DEFAULT_WORK_FILTERS = ['All', 'SaaS', 'Web', 'AI & Automation'] as const
 
+function localizeProject(project: ProjectItem, isBn: boolean): ProjectItem {
+  if (!isBn) return project
+  const bn = getBnProjectTranslation(project)
+  if (!bn) return project
+  return {
+    ...project,
+    category: bn.category,
+    status: bn.status,
+    badge: bn.status,
+    title: bn.title,
+    tagline: bn.tagline,
+    impact: bn.tagline,
+    problem: bn.problem,
+    whatIBuilt: bn.solution,
+    solution: bn.solution,
+    solutionHighlight: undefined,
+    architecture: bn.architecture,
+    keyImpact: bn.keyImpact,
+    features: [],
+  }
+}
+
 function ProjectCard({
   p,
   onOpenCaseStudy,
@@ -681,8 +765,12 @@ function ProjectCard({
   onOpenCaseStudy: (p: ProjectItem) => void
   className?: string
 }) {
+  const { isBn } = useLanguage()
   const statusLabel = p.status || p.badge
   const tagline = p.tagline || p.impact || p.problem
+  const viewLabel = isBn ? BN_COPY.work.viewCaseStudy : 'View Case Study'
+  const liveLabel = isBn ? BN_COPY.work.liveSite : 'Live Site'
+  const demoLabel = isBn ? BN_COPY.work.watchDemo : 'Watch Demo'
 
   return (
     <motion.article
@@ -743,7 +831,7 @@ function ProjectCard({
             }}
             className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-brand"
           >
-            View Case Study
+            {viewLabel}
           </button>
 
           {p.liveUrl ? (
@@ -757,7 +845,7 @@ function ProjectCard({
               }}
               className="group/link inline-flex items-center gap-1 text-xs font-medium text-ink transition-colors hover:text-brand"
             >
-              Live Site
+              {liveLabel}
               <ArrowUpRight
                 size={14}
                 className="transition-transform group-hover/link:translate-x-0.5 group-hover/link:-translate-y-0.5"
@@ -774,7 +862,7 @@ function ProjectCard({
               }}
               className="group/link inline-flex items-center gap-1 text-xs font-medium text-ink transition-colors hover:text-brand"
             >
-              Watch Demo
+              {demoLabel}
               <ArrowUpRight
                 size={14}
                 className="transition-transform group-hover/link:translate-x-0.5 group-hover/link:-translate-y-0.5"
@@ -816,6 +904,26 @@ function CaseStudyModal({
   bookingCtaText: string
   onClose: () => void
 }) {
+  const { isBn } = useLanguage()
+  const labels = isBn
+    ? BN_COPY.work.modal
+    : {
+        problem: 'The Problem',
+        solution: 'The Solution',
+        architecture: 'System Architecture (Workflow Steps)',
+        features: 'Key Features',
+        techStack: 'Tech Stack',
+        keyImpact: 'Key Impact',
+        demoLabel: 'Live Demo',
+        demoPrompt: 'Want to see this workflow running on real sample data? Book a quick walkthrough call.',
+        demoCta: 'Request Live Demo',
+        walkthroughLabel: 'Demo Walkthrough',
+        bottomPrompt: 'Want a similar workflow built?',
+        bottomCta: bookingCtaText,
+        close: 'Close',
+      }
+  const liveSiteLabel = isBn ? BN_COPY.work.liveSite : 'Live Site'
+
   useEffect(() => {
     if (!project) return
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
@@ -894,14 +1002,14 @@ function CaseStudyModal({
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 {project.problem && (
                   <div className="rounded-2xl border border-line bg-paper p-5">
-                    <p className="font-mono text-[11px] tracking-[0.08em] text-muted uppercase">The Problem</p>
+                    <p className="font-mono text-[11px] tracking-[0.08em] text-muted uppercase">{labels.problem}</p>
                     <p className="mt-2.5 text-sm leading-relaxed text-body">{project.problem}</p>
                   </div>
                 )}
 
                 {(project.whatIBuilt || project.solution) && (
                   <div className="rounded-2xl border border-line bg-paper p-5">
-                    <p className="font-mono text-[11px] tracking-[0.08em] text-brand uppercase">The Solution</p>
+                    <p className="font-mono text-[11px] tracking-[0.08em] text-brand uppercase">{labels.solution}</p>
                     <p className="mt-2.5 text-sm leading-relaxed text-body">
                       {renderWithHighlight(project.whatIBuilt || project.solution, project.solutionHighlight)}
                     </p>
@@ -911,9 +1019,7 @@ function CaseStudyModal({
 
               {project.architecture && project.architecture.length > 0 && (
                 <div>
-                  <p className="font-mono text-[11px] tracking-[0.08em] text-muted uppercase">
-                    System Architecture (Workflow Steps)
-                  </p>
+                  <p className="font-mono text-[11px] tracking-[0.08em] text-muted uppercase">{labels.architecture}</p>
                   <ol className="mt-3 space-y-2.5">
                     {project.architecture.map((step, idx) => (
                       <li
@@ -932,7 +1038,7 @@ function CaseStudyModal({
 
               {project.features.length > 0 && (
                 <div>
-                  <p className="font-mono text-[11px] tracking-[0.08em] text-muted uppercase">Key Features</p>
+                  <p className="font-mono text-[11px] tracking-[0.08em] text-muted uppercase">{labels.features}</p>
                   <ul className="mt-3 space-y-2.5">
                     {project.features.map((feat, idx) => (
                       <li
@@ -949,7 +1055,7 @@ function CaseStudyModal({
 
               {project.keyImpact && project.keyImpact.length > 0 && (
                 <div>
-                  <p className="font-mono text-[11px] tracking-[0.08em] text-brand uppercase">Key Impact</p>
+                  <p className="font-mono text-[11px] tracking-[0.08em] text-brand uppercase">{labels.keyImpact}</p>
                   <ul className="mt-3 space-y-2">
                     {project.keyImpact.map((impactItem, idx) => (
                       <li
@@ -966,7 +1072,9 @@ function CaseStudyModal({
 
               {project.loomUrl ? (
                 <div id="demo-placeholder">
-                  <p className="mb-2.5 font-mono text-[11px] tracking-[0.08em] text-muted uppercase">Demo Walkthrough</p>
+                  <p className="mb-2.5 font-mono text-[11px] tracking-[0.08em] text-muted uppercase">
+                    {labels.walkthroughLabel}
+                  </p>
                   <div className="relative aspect-video overflow-hidden rounded-2xl border border-line bg-paper">
                     <iframe
                       src={toLoomEmbed(project.loomUrl)}
@@ -983,10 +1091,8 @@ function CaseStudyModal({
                   className="flex flex-col justify-between gap-3 rounded-2xl border border-dashed border-line bg-paper p-5 sm:flex-row sm:items-center"
                 >
                   <div>
-                    <p className="font-mono text-[11px] tracking-[0.08em] text-muted uppercase">Live Demo</p>
-                    <p className="mt-1 text-sm text-body">
-                      Want to see this workflow running on real sample data? Book a quick walkthrough call.
-                    </p>
+                    <p className="font-mono text-[11px] tracking-[0.08em] text-muted uppercase">{labels.demoLabel}</p>
+                    <p className="mt-1 text-sm text-body">{labels.demoPrompt}</p>
                   </div>
                   <a
                     href={bookingUrl}
@@ -995,7 +1101,7 @@ function CaseStudyModal({
                     onClick={() => trackAnalyticsEvent('cta_click', `Modal Demo CTA: ${project.title}`)}
                     className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-line bg-white px-4 py-2 text-xs font-medium text-ink transition-colors hover:border-ink/30"
                   >
-                    Request Live Demo
+                    {labels.demoCta}
                     <ArrowUpRight size={14} />
                   </a>
                 </div>
@@ -1003,7 +1109,7 @@ function CaseStudyModal({
 
               {project.chips.length > 0 && (
                 <div>
-                  <p className="font-mono text-[11px] tracking-[0.08em] text-muted uppercase">Tech Stack</p>
+                  <p className="font-mono text-[11px] tracking-[0.08em] text-muted uppercase">{labels.techStack}</p>
                   <div className="mt-2.5 flex flex-wrap gap-2">
                     {project.chips.map((c) => (
                       <Chip key={c}>{c}</Chip>
@@ -1015,7 +1121,7 @@ function CaseStudyModal({
 
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line bg-paper/70 px-5 py-4 sm:px-7">
               <div className="flex flex-wrap items-center gap-3">
-                <span className="hidden text-xs text-muted sm:inline">Want a similar workflow built?</span>
+                <span className="hidden text-xs text-muted sm:inline">{labels.bottomPrompt}</span>
                 <a
                   href={bookingUrl}
                   target="_blank"
@@ -1024,7 +1130,7 @@ function CaseStudyModal({
                   className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand"
                 >
                   <Calendar size={15} />
-                  {bookingCtaText}
+                  {labels.bottomCta}
                 </a>
                 {project.liveUrl && (
                   <a
@@ -1034,7 +1140,7 @@ function CaseStudyModal({
                     onClick={() => trackAnalyticsEvent('project_click', `Project Live: ${project.title}`)}
                     className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-4 py-2.5 text-sm font-medium text-ink transition-colors hover:border-ink/30"
                   >
-                    Live Site
+                    {liveSiteLabel}
                     <ArrowUpRight size={15} />
                   </a>
                 )}
@@ -1044,7 +1150,7 @@ function CaseStudyModal({
                 onClick={onClose}
                 className="rounded-full border border-line bg-white px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-paper"
               >
-                Close
+                {labels.close}
               </button>
             </div>
           </motion.div>
@@ -1069,9 +1175,10 @@ function Work({
   bookingUrl: string
   bookingCtaText: string
 }) {
+  const { isBn } = useLanguage()
   const allLabel = workMeta.allFilterLabel || 'All'
   const [filter, setFilter] = useState<string>(allLabel)
-  const [selectedProject, setSelectedProject] = useState<ProjectItem | null>(null)
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
   const trackRef = useRef<HTMLDivElement | null>(null)
   const [scrollState, setScrollState] = useState({
     hasOverflow: false,
@@ -1161,16 +1268,34 @@ function Work({
     el.scrollTo({ left: Math.max(0, targetLeft), behavior: 'smooth' })
   }
 
+  const localizedVisible = visible.map((p) => localizeProject(p, isBn))
+  const selectedProject = selectedProjectId
+    ? localizedVisible.find((p) => p.id === selectedProjectId) ??
+      (() => {
+        const found = projects.find((p) => p.id === selectedProjectId)
+        return found ? localizeProject(found, isBn) : null
+      })()
+    : null
+
   return (
     <section id="work" className="bg-paper py-24">
       <div className={container}>
-        <SectionHeading eyebrow={workMeta.eyebrow} title={workMeta.title} />
+        <SectionHeading
+          eyebrow={isBn ? BN_COPY.work.eyebrow : workMeta.eyebrow}
+          title={isBn ? BN_COPY.work.title : workMeta.title}
+        />
 
         <Reveal delay={0.05} className="mt-8 flex flex-col items-center justify-between gap-4 md:grid md:grid-cols-[1fr_auto_1fr] md:items-center">
           <div className="hidden md:block" aria-hidden="true" />
 
           <div className="flex justify-center">
-            <PillTabs tabs={filters} active={activeFilter} onChange={handleFilterChange} layoutId="work-filter" />
+            <PillTabs
+              tabs={filters}
+              active={activeFilter}
+              onChange={handleFilterChange}
+              layoutId="work-filter"
+              renderLabel={(tab) => (isBn ? (BN_COPY.work.filterLabels[tab] ?? tab) : tab)}
+            />
           </div>
 
           <div
@@ -1205,20 +1330,20 @@ function Work({
           className="no-scrollbar mt-10 flex snap-x snap-mandatory items-stretch gap-6 overflow-x-auto scroll-smooth pb-2"
         >
           <AnimatePresence mode="popLayout">
-            {visible.map((p) => (
+            {localizedVisible.map((p) => (
               <ProjectCard
                 key={p.id}
                 p={p}
-                onOpenCaseStudy={setSelectedProject}
+                onOpenCaseStudy={(proj) => setSelectedProjectId(proj.id)}
                 className="w-[85vw] shrink-0 snap-start sm:w-[360px] lg:w-[380px]"
               />
             ))}
           </AnimatePresence>
         </div>
 
-        {scrollState.hasOverflow && visible.length > 1 && (
+        {scrollState.hasOverflow && localizedVisible.length > 1 && (
           <div className="mt-6 flex items-center justify-center gap-2" aria-label="Project carousel pagination">
-            {visible.map((p, idx) => {
+            {localizedVisible.map((p, idx) => {
               const isActive = idx === scrollState.activeIndex
               return (
                 <button
@@ -1240,7 +1365,7 @@ function Work({
         project={selectedProject}
         bookingUrl={bookingUrl}
         bookingCtaText={bookingCtaText}
-        onClose={() => setSelectedProject(null)}
+        onClose={() => setSelectedProjectId(null)}
       />
     </section>
   )
@@ -1255,17 +1380,24 @@ const DEFAULT_STACK_GROUP_META = [
 ] as const
 
 function Stack({ stack }: { stack: StackContent }) {
+  const { isBn } = useLanguage()
+  const eyebrow = isBn ? BN_COPY.stack.eyebrow : stack.eyebrow
+  const title = isBn ? BN_COPY.stack.title : stack.title
+
   return (
     <section id="stack" className="bg-paper pb-16 md:pb-20">
       <div className={container}>
         <div className="border-t border-line pt-14 md:pt-16">
-          <SectionHeading eyebrow={stack.eyebrow} title={stack.title} />
+          <SectionHeading eyebrow={eyebrow} title={title} />
 
           <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-3">
             {stack.groups.map((group, idx) => {
               const fallback = DEFAULT_STACK_GROUP_META[idx % DEFAULT_STACK_GROUP_META.length]
+              const bnCard = isBn ? BN_COPY.stack.cards[idx] : undefined
               const indexLabel = group.indexLabel || fallback.indexLabel
-              const specs = group.specs && group.specs.length > 0 ? group.specs : fallback.specs
+              const cardTitle = bnCard?.title ?? group.category
+              const cardSubtitle = bnCard?.subtitle ?? group.subtitle
+              const specs = bnCard?.specs ?? (group.specs && group.specs.length > 0 ? group.specs : fallback.specs)
 
               return (
                 <article
@@ -1282,11 +1414,11 @@ function Stack({ stack }: { stack: StackContent }) {
                   </div>
 
                   <h3 className="mt-5 font-display text-lg font-bold tracking-[-0.02em] text-ink">
-                    {group.category}
+                    {cardTitle}
                   </h3>
 
-                  {group.subtitle && (
-                    <p className="mt-1.5 text-sm leading-relaxed text-body">{group.subtitle}</p>
+                  {cardSubtitle && (
+                    <p className="mt-1.5 text-sm leading-relaxed text-body">{cardSubtitle}</p>
                   )}
 
                   <div className="mt-5 flex flex-wrap gap-1.5">
@@ -1328,27 +1460,38 @@ function Stack({ stack }: { stack: StackContent }) {
 const DEFAULT_PROCESS_FALLBACK_KEYS = ['braincircuit', 'layers', 'trendingup'] as const
 
 function Process({ process }: { process: ProcessContent }) {
+  const { isBn } = useLanguage()
+  const eyebrow = isBn ? BN_COPY.process.eyebrow : process.eyebrow
+  const title = isBn ? BN_COPY.process.title : process.title
+  const subtitle = isBn ? BN_COPY.process.subtitle : process.subtitle
+
   return (
     <section id="process" className="bg-white py-24">
       <div className={container}>
-        <SectionHeading eyebrow={process.eyebrow} title={process.title} subtitle={process.subtitle} />
+        <SectionHeading eyebrow={eyebrow} title={title} subtitle={subtitle} />
         <div className="mt-12 grid grid-cols-1 gap-6 md:grid-cols-3">
-          {process.steps.map((s, i) => (
-            <Reveal key={`${s.n}-${i}`} delay={i * 0.08}>
-              <article className="group flex h-full min-h-[280px] flex-col justify-between rounded-3xl border border-[#222926] bg-ink p-8 text-white transition-transform duration-300 hover:-translate-y-1 md:min-h-[320px]">
-                <div className="flex items-start justify-between">
-                  <span className="font-mono text-sm text-brand">{s.n}</span>
-                  <span className="flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white transition-colors group-hover:bg-brand">
-                    {renderPortfolioIcon(s.icon, 20, DEFAULT_PROCESS_FALLBACK_KEYS[i % DEFAULT_PROCESS_FALLBACK_KEYS.length])}
-                  </span>
-                </div>
-                <div>
-                  <h3 className="text-[22px] leading-tight text-white">{s.title}</h3>
-                  <p className="mt-3 text-[15px] text-[#A1A1AA]">{s.body}</p>
-                </div>
-              </article>
-            </Reveal>
-          ))}
+          {process.steps.map((s, i) => {
+            const bnStep = isBn ? BN_COPY.process.steps[i] : undefined
+            const stepNum = bnStep?.n ?? s.n
+            const stepTitle = bnStep?.title ?? s.title
+            const stepBody = bnStep?.body ?? s.body
+            return (
+              <Reveal key={`${s.n}-${i}`} delay={i * 0.08}>
+                <article className="group flex h-full min-h-[280px] flex-col justify-between rounded-3xl border border-[#222926] bg-ink p-8 text-white transition-transform duration-300 hover:-translate-y-1 md:min-h-[320px]">
+                  <div className="flex items-start justify-between">
+                    <span className="font-mono text-sm text-brand">{stepNum}</span>
+                    <span className="flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white transition-colors group-hover:bg-brand">
+                      {renderPortfolioIcon(s.icon, 20, DEFAULT_PROCESS_FALLBACK_KEYS[i % DEFAULT_PROCESS_FALLBACK_KEYS.length])}
+                    </span>
+                  </div>
+                  <div>
+                    <h3 className="text-[22px] leading-snug text-white">{stepTitle}</h3>
+                    <p className="mt-3 text-[15px] text-[#A1A1AA]">{stepBody}</p>
+                  </div>
+                </article>
+              </Reveal>
+            )
+          })}
         </div>
       </div>
     </section>
@@ -1360,38 +1503,51 @@ function Process({ process }: { process: ProcessContent }) {
 const DEFAULT_SERVICE_FALLBACK_KEYS = ['layoutdashboard', 'globe', 'workflow'] as const
 
 function Services({ services, bookingUrl }: { services: ServicesContent; bookingUrl: string }) {
+  const { isBn } = useLanguage()
+  const eyebrow = isBn ? BN_COPY.services.eyebrow : services.eyebrow
+  const title = isBn ? BN_COPY.services.title : services.title
+  const subtitle = isBn ? BN_COPY.services.subtitle : services.subtitle
+
   return (
     <section id="services" className="bg-white pb-24">
       <div className={container}>
         <div className="border-t border-line pt-20 md:pt-24">
-          <SectionHeading eyebrow={services.eyebrow} title={services.title} subtitle={services.subtitle} />
+          <SectionHeading eyebrow={eyebrow} title={title} subtitle={subtitle} />
           <div className="mt-12 grid grid-cols-1 gap-6 md:grid-cols-3">
-            {services.items.map((s, i) => (
-              <Reveal key={`${s.title}-${i}`} delay={i * 0.08}>
-                <article className="group flex h-full min-h-[300px] flex-col justify-between rounded-3xl border border-line bg-paper p-8 transition-colors hover:border-ink/15">
-                  <div>
-                    <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-brand-tint text-brand">
-                      {renderPortfolioIcon(s.icon, 22, DEFAULT_SERVICE_FALLBACK_KEYS[i % DEFAULT_SERVICE_FALLBACK_KEYS.length])}
-                    </span>
-                      <h3 className="mt-6 text-[22px] leading-tight">{s.title}</h3>
-                      <p className="mt-3 text-[15px] text-body">{s.body}</p>
+            {services.items.map((s, i) => {
+              const bnItem = isBn ? BN_COPY.services.items[i] : undefined
+              const itemTitle = bnItem?.title ?? s.title
+              const itemBody = bnItem?.body ?? s.body
+              const itemTag = bnItem?.tag ?? s.tag
+              return (
+                <Reveal key={`${s.title}-${i}`} delay={i * 0.08}>
+                  <article className="group flex h-full min-h-[300px] flex-col justify-between rounded-3xl border border-line bg-paper p-8 transition-colors hover:border-ink/15">
+                    <div>
+                      <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-brand-tint text-brand">
+                        {renderPortfolioIcon(s.icon, 22, DEFAULT_SERVICE_FALLBACK_KEYS[i % DEFAULT_SERVICE_FALLBACK_KEYS.length])}
+                      </span>
+                      <h3 className="mt-6 text-[22px] leading-snug">{itemTitle}</h3>
+                      <p className="mt-3 text-[15px] text-body">{itemBody}</p>
                     </div>
                     <div className="mt-8 flex items-center justify-between">
-                      <span className="rounded-full border border-line bg-white px-3.5 py-1.5 font-mono text-xs text-ink">{s.tag}</span>
+                      <span className="rounded-full border border-line bg-white px-3.5 py-1.5 font-mono text-xs text-ink">
+                        {itemTag}
+                      </span>
                       <a
                         href={s.ctaUrl || bookingUrl}
                         target="_blank"
                         rel="noreferrer"
                         onClick={() => trackAnalyticsEvent('cta_click', `Service CTA: ${s.title}`)}
-                        aria-label={`Discuss ${s.title}`}
+                        aria-label={`Discuss ${itemTitle}`}
                         className="flex h-[42px] w-[42px] items-center justify-center rounded-full bg-ink text-white transition-colors hover:bg-brand"
                       >
                         <ArrowUpRight size={18} className="transition-transform duration-300 group-hover:rotate-45" />
                       </a>
                     </div>
                   </article>
-              </Reveal>
-            ))}
+                </Reveal>
+              )
+            })}
           </div>
         </div>
       </div>
@@ -1402,19 +1558,40 @@ function Services({ services, bookingUrl }: { services: ServicesContent; booking
 /* ------------------------------ about ------------------------------ */
 
 function About({ about }: { about: AboutContent }) {
+  const { isBn } = useLanguage()
+  const eyebrow = isBn ? BN_COPY.about.eyebrow : about.eyebrow
+  const title = isBn ? BN_COPY.about.title : about.title
+  const paragraphs = isBn ? BN_COPY.about.paragraphs : about.paragraphs
+  const caption = isBn ? BN_COPY.about.caption : about.caption
+
   return (
     <section id="about" className="bg-paper py-24">
       <div className={container}>
         <Reveal>
           <div className="grid grid-cols-1 gap-10 rounded-3xl border border-line bg-white p-6 md:grid-cols-[62fr_38fr] md:gap-12 md:p-12">
             <div className="order-2 flex flex-col justify-center md:order-1">
-              <p className="font-mono text-xs tracking-[0.12em] text-brand">{about.eyebrow}</p>
-              <h2 className="mt-4 text-[28px] leading-[1.15] md:text-[32px]">{about.title}</h2>
+              <p className="font-mono text-xs tracking-[0.12em] text-brand">{eyebrow}</p>
+              <h2 className={`mt-4 text-[28px] md:text-[32px] ${isBn ? 'leading-[1.35]' : 'leading-[1.15]'}`}>
+                {title}
+              </h2>
               <div className="mt-6 space-y-5 text-base text-body">
-                {about.paragraphs.map((paragraph, idx) => (
-                  <p key={idx}>{renderWithHighlight(paragraph, about.bioHighlight)}</p>
+                {paragraphs.map((paragraph, idx) => (
+                  <p key={idx}>{isBn ? paragraph : renderWithHighlight(paragraph, about.bioHighlight)}</p>
                 ))}
               </div>
+              {isBn && (
+                <div className="mt-6 flex flex-wrap gap-2">
+                  {BN_COPY.about.highlights.map((item) => (
+                    <span
+                      key={item}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1.5 font-mono text-xs text-ink"
+                    >
+                      <span className="h-1.5 w-1.5 rounded-full bg-brand" />
+                      {item}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
 
             <figure className="order-1 md:order-2">
@@ -1429,12 +1606,12 @@ function About({ about }: { about: AboutContent }) {
                   <div className="absolute inset-0 flex flex-col items-center justify-end">
                     <User size={180} strokeWidth={1} className="-mb-6 text-[#D9D6CF]" />
                     <span className="absolute top-4 left-4 rounded-full bg-white/80 px-2.5 py-1 font-mono text-[10px] text-muted">
-                      Portrait placeholder
+                      {isBn ? BN_COPY.about.placeholder : 'Portrait placeholder'}
                     </span>
                   </div>
                 )}
               </div>
-              <figcaption className="mt-3 font-mono text-xs text-muted">{about.caption}</figcaption>
+              <figcaption className="mt-3 font-mono text-xs text-muted">{caption}</figcaption>
             </figure>
           </div>
         </Reveal>
@@ -1465,6 +1642,8 @@ const LEAD_PROJECT_TYPES = [
 ] as const
 
 function QuickMessageModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { isBn } = useLanguage()
+  const q = BN_COPY.quickMessage
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [projectType, setProjectType] = useState<string>(LEAD_PROJECT_TYPES[0])
@@ -1526,8 +1705,12 @@ function QuickMessageModal({ open, onClose }: { open: boolean; onClose: () => vo
           >
             <div className="flex items-center justify-between gap-4 border-b border-line px-6 py-4">
               <div>
-                <p className="font-display text-lg font-bold tracking-[-0.02em] text-ink">Send a Quick Message</p>
-                <p className="font-mono text-[11px] text-muted">Direct to my inbox — usually reply within a few hours</p>
+                <p className="font-display text-lg font-bold tracking-[-0.02em] text-ink">
+                  {isBn ? q.title : 'Send a Quick Message'}
+                </p>
+                <p className="font-mono text-[11px] text-muted">
+                  {isBn ? q.subtitle : 'Direct to my inbox — usually reply within a few hours'}
+                </p>
               </div>
               <button
                 type="button"
@@ -1548,9 +1731,9 @@ function QuickMessageModal({ open, onClose }: { open: boolean; onClose: () => vo
                 <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-brand-tint text-brand">
                   <Check size={22} strokeWidth={2.5} />
                 </span>
-                <h3 className="text-xl text-ink">Message received</h3>
+                <h3 className="text-xl text-ink">{isBn ? q.receivedTitle : 'Message received'}</h3>
                 <p className="mx-auto max-w-[360px] text-sm text-body">
-                  Thanks for reaching out. I'll review your note and reply to your email shortly.
+                  {isBn ? q.receivedBody : "Thanks for reaching out. I'll review your note and reply to your email shortly."}
                 </p>
                 <button
                   type="button"
@@ -1560,7 +1743,7 @@ function QuickMessageModal({ open, onClose }: { open: boolean; onClose: () => vo
                   }}
                   className="inline-flex items-center justify-center rounded-full bg-ink px-6 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand"
                 >
-                  Done
+                  {isBn ? q.done : 'Done'}
                 </button>
               </div>
             ) : (
@@ -1568,27 +1751,27 @@ function QuickMessageModal({ open, onClose }: { open: boolean; onClose: () => vo
                 <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                   <div>
                     <label className="mb-1.5 block font-mono text-[11px] tracking-[0.06em] text-muted uppercase">
-                      Name *
+                      {isBn ? q.nameLabel : 'Name *'}
                     </label>
                     <input
                       type="text"
                       required
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      placeholder="Your name"
+                      placeholder={isBn ? q.namePlaceholder : 'Your name'}
                       className="w-full rounded-xl border border-line bg-paper px-3.5 py-2.5 text-sm text-ink focus:border-brand focus:bg-white focus:outline-none"
                     />
                   </div>
                   <div>
                     <label className="mb-1.5 block font-mono text-[11px] tracking-[0.06em] text-muted uppercase">
-                      Email *
+                      {isBn ? q.emailLabel : 'Email *'}
                     </label>
                     <input
                       type="email"
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="you@company.com"
+                      placeholder={isBn ? q.emailPlaceholder : 'you@company.com'}
                       className="w-full rounded-xl border border-line bg-paper px-3.5 py-2.5 text-sm text-ink focus:border-brand focus:bg-white focus:outline-none"
                     />
                   </div>
@@ -1596,7 +1779,7 @@ function QuickMessageModal({ open, onClose }: { open: boolean; onClose: () => vo
 
                 <div>
                   <label className="mb-1.5 block font-mono text-[11px] tracking-[0.06em] text-muted uppercase">
-                    Project Type
+                    {isBn ? q.typeLabel : 'Project Type'}
                   </label>
                   <select
                     value={projectType}
@@ -1605,7 +1788,7 @@ function QuickMessageModal({ open, onClose }: { open: boolean; onClose: () => vo
                   >
                     {LEAD_PROJECT_TYPES.map((type) => (
                       <option key={type} value={type}>
-                        {type}
+                        {isBn ? (q.types.find((t) => t.value === type)?.label ?? type) : type}
                       </option>
                     ))}
                   </select>
@@ -1613,14 +1796,14 @@ function QuickMessageModal({ open, onClose }: { open: boolean; onClose: () => vo
 
                 <div>
                   <label className="mb-1.5 block font-mono text-[11px] tracking-[0.06em] text-muted uppercase">
-                    Message *
+                    {isBn ? q.messageLabel : 'Message *'}
                   </label>
                   <textarea
                     rows={3}
                     required
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
-                    placeholder="Briefly share what you're building or trying to automate..."
+                    placeholder={isBn ? q.messagePlaceholder : "Briefly share what you're building or trying to automate..."}
                     className="w-full rounded-xl border border-line bg-paper px-3.5 py-2.5 text-sm text-ink focus:border-brand focus:bg-white focus:outline-none"
                   />
                 </div>
@@ -1633,7 +1816,7 @@ function QuickMessageModal({ open, onClose }: { open: boolean; onClose: () => vo
                     onClick={onClose}
                     className="rounded-full border border-line bg-white px-5 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-paper"
                   >
-                    Cancel
+                    {isBn ? q.cancel : 'Cancel'}
                   </button>
                   <button
                     type="submit"
@@ -1641,7 +1824,7 @@ function QuickMessageModal({ open, onClose }: { open: boolean; onClose: () => vo
                     className="inline-flex items-center gap-2 rounded-full bg-ink px-6 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand disabled:opacity-50"
                   >
                     {submitting ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}
-                    Send Message
+                    {isBn ? q.submit : 'Send Message'}
                   </button>
                 </div>
               </form>
@@ -1654,15 +1837,18 @@ function QuickMessageModal({ open, onClose }: { open: boolean; onClose: () => vo
 }
 
 function Contact({ footer }: { footer: FooterContent }) {
+  const { isBn } = useLanguage()
   const [copied, setCopied] = useState(false)
   const [messageOpen, setMessageOpen] = useState(false)
 
+  const directEmail = footer.email || 'sabbirhossanspd@gmail.com'
+
   const copyEmail = async () => {
     try {
-      await navigator.clipboard.writeText(footer.email)
+      await navigator.clipboard.writeText(directEmail)
     } catch {
       const ta = document.createElement('textarea')
-      ta.value = footer.email
+      ta.value = directEmail
       document.body.appendChild(ta)
       ta.select()
       document.execCommand('copy')
@@ -1675,14 +1861,24 @@ function Contact({ footer }: { footer: FooterContent }) {
   const outline =
     'inline-flex w-full items-center justify-center gap-2 rounded-full border border-white/15 px-6 py-3 text-[15px] font-medium text-white transition-colors hover:border-white/30 hover:bg-white/5 sm:w-auto'
 
+  const c = BN_COPY.contact
+
   return (
     <section id="contact" className="bg-white py-16">
       <div className={container}>
         <Reveal>
           <div className="rounded-[32px] bg-ink px-6 py-16 text-center text-white md:px-8 md:py-20">
-            <p className="font-mono text-xs tracking-[0.12em] text-brand">{footer.eyebrow}</p>
-            <h2 className="mx-auto mt-5 max-w-[760px] text-[32px] leading-[1.1] text-white md:text-[46px]">{footer.title}</h2>
-            <p className="mx-auto mt-5 max-w-[520px] text-base text-[#A1A1AA] md:text-lg">{footer.subtitle}</p>
+            <p className="font-mono text-xs tracking-[0.12em] text-brand">{isBn ? c.eyebrow : footer.eyebrow}</p>
+            <h2
+              className={`mx-auto mt-5 max-w-[760px] text-[30px] text-white md:text-[44px] ${
+                isBn ? 'leading-[1.35]' : 'leading-[1.1]'
+              }`}
+            >
+              {isBn ? c.headline : footer.title}
+            </h2>
+            <p className="mx-auto mt-5 max-w-[540px] text-base text-[#A1A1AA] md:text-lg">
+              {isBn ? c.subtext : footer.subtitle}
+            </p>
 
             <div className="mx-auto mt-10 flex max-w-[360px] flex-col items-center justify-center gap-3 sm:max-w-none sm:flex-row sm:flex-wrap">
               <a
@@ -1693,7 +1889,7 @@ function Contact({ footer }: { footer: FooterContent }) {
                 className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-white px-6 py-3 text-[15px] font-medium text-ink transition-colors hover:bg-brand-tint sm:w-auto"
               >
                 <Calendar size={17} />
-                {footer.bookingCtaText}
+                {isBn ? c.primaryCta : footer.bookingCtaText}
               </a>
               <a
                 href={footer.whatsappUrl}
@@ -1703,19 +1899,28 @@ function Contact({ footer }: { footer: FooterContent }) {
                 className={outline}
               >
                 <MessageCircle size={17} />
-                {footer.whatsappCtaText}
+                {isBn ? c.whatsappCta : footer.whatsappCtaText}
               </a>
               <button type="button" onClick={() => setMessageOpen(true)} className={outline}>
                 <Send size={16} />
-                Send a Quick Message
+                {isBn ? c.quickMessageBtn : 'Send a Quick Message'}
               </button>
               <button type="button" onClick={copyEmail} className={outline} aria-live="polite">
                 {copied ? <Check size={17} className="text-brand" /> : <Copy size={17} />}
-                {copied ? 'Copied!' : footer.copyEmailText}
+                {copied ? (isBn ? c.copiedBtn : 'Copied!') : isBn ? c.copyEmailBtn : footer.copyEmailText}
               </button>
             </div>
 
-            <div className="mt-10 flex flex-wrap justify-center gap-3">
+            {directEmail && (
+              <p className="mt-7 font-mono text-xs text-[#A1A1AA]">
+                {isBn ? c.directEmailLabel : 'Email:'}{' '}
+                <a href={`mailto:${directEmail}`} className="text-white underline-offset-4 hover:text-brand hover:underline">
+                  {directEmail}
+                </a>
+              </p>
+            )}
+
+            <div className="mt-7 flex flex-wrap justify-center gap-3">
               {footer.socialLinks.map((s) => (
                 <a
                   key={s.id}
@@ -1730,7 +1935,9 @@ function Contact({ footer }: { footer: FooterContent }) {
               ))}
             </div>
 
-            <p className="mt-12 border-t border-white/10 pt-6 text-xs text-[#71717A]">{footer.copyright}</p>
+            <p className="mt-12 border-t border-white/10 pt-6 text-xs text-[#71717A]">
+              {isBn ? c.copyright : footer.copyright}
+            </p>
           </div>
         </Reveal>
       </div>
@@ -1777,6 +1984,8 @@ function ReviewModal({
   projects: ProjectItem[]
   onClose: () => void
 }) {
+  const { isBn } = useLanguage()
+  const r = BN_COPY.reviews
   const [author, setAuthor] = useState('')
   const [role, setRole] = useState('')
   const [company, setCompany] = useState('')
@@ -1806,7 +2015,10 @@ function ReviewModal({
     const res = await submitPublicReview({ author, role, company, projectTitle, rating, quote })
     setSubmitting(false)
     if (res.ok) {
-      setStatus({ type: 'success', message: 'Thank you! Your review was submitted and is awaiting approval.' })
+      setStatus({
+        type: 'success',
+        message: isBn ? r.submitted : 'Thank you! Your review was submitted and is awaiting approval.',
+      })
       setAuthor('')
       setRole('')
       setCompany('')
@@ -1841,8 +2053,12 @@ function ReviewModal({
           >
             <div className="flex items-center justify-between gap-4 border-b border-line px-6 py-4">
               <div>
-                <p className="font-display text-lg font-bold tracking-[-0.02em] text-ink">Leave a Review</p>
-                <p className="font-mono text-[11px] text-muted">Share feedback on our work together</p>
+                <p className="font-display text-lg font-bold tracking-[-0.02em] text-ink">
+                  {isBn ? r.modalTitle : 'Leave a Review'}
+                </p>
+                <p className="font-mono text-[11px] text-muted">
+                  {isBn ? r.modalSubtitle : 'Share feedback on our work together'}
+                </p>
               </div>
               <button
                 type="button"
@@ -1856,7 +2072,9 @@ function ReviewModal({
 
             <form onSubmit={handleSubmit} className="space-y-4 p-6">
               <div>
-                <span className="mb-1.5 block font-mono text-[11px] tracking-[0.06em] text-muted uppercase">Rating</span>
+                <span className="mb-1.5 block font-mono text-[11px] tracking-[0.06em] text-muted uppercase">
+                  {isBn ? r.ratingLabel : 'Rating'}
+                </span>
                 <div className="flex items-center gap-1.5">
                   {[1, 2, 3, 4, 5].map((value) => (
                     <button
@@ -1877,7 +2095,9 @@ function ReviewModal({
 
               <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1.5 block font-mono text-[11px] tracking-[0.06em] text-muted uppercase">Your Name *</label>
+                  <label className="mb-1.5 block font-mono text-[11px] tracking-[0.06em] text-muted uppercase">
+                    {isBn ? r.nameLabel : 'Your Name *'}
+                  </label>
                   <input
                     type="text"
                     required
@@ -1888,7 +2108,9 @@ function ReviewModal({
                   />
                 </div>
                 <div>
-                  <label className="mb-1.5 block font-mono text-[11px] tracking-[0.06em] text-muted uppercase">Role / Title</label>
+                  <label className="mb-1.5 block font-mono text-[11px] tracking-[0.06em] text-muted uppercase">
+                    {isBn ? r.roleLabel : 'Role / Title'}
+                  </label>
                   <input
                     type="text"
                     value={role}
@@ -1901,7 +2123,9 @@ function ReviewModal({
 
               <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1.5 block font-mono text-[11px] tracking-[0.06em] text-muted uppercase">Company (Optional)</label>
+                  <label className="mb-1.5 block font-mono text-[11px] tracking-[0.06em] text-muted uppercase">
+                    {isBn ? r.companyLabel : 'Company (Optional)'}
+                  </label>
                   <input
                     type="text"
                     value={company}
@@ -1911,13 +2135,15 @@ function ReviewModal({
                   />
                 </div>
                 <div>
-                  <label className="mb-1.5 block font-mono text-[11px] tracking-[0.06em] text-muted uppercase">Project (Optional)</label>
+                  <label className="mb-1.5 block font-mono text-[11px] tracking-[0.06em] text-muted uppercase">
+                    {isBn ? r.projectLabel : 'Project (Optional)'}
+                  </label>
                   <select
                     value={projectTitle}
                     onChange={(e) => setProjectTitle(e.target.value)}
                     className="w-full rounded-xl border border-line bg-paper px-3.5 py-2.5 text-sm text-ink focus:border-brand focus:bg-white focus:outline-none"
                   >
-                    <option value="">General / All Work</option>
+                    <option value="">{isBn ? r.projectGeneral : 'General / All Work'}</option>
                     {projects.map((p) => (
                       <option key={p.id} value={p.title}>
                         {p.title}
@@ -1928,13 +2154,15 @@ function ReviewModal({
               </div>
 
               <div>
-                <label className="mb-1.5 block font-mono text-[11px] tracking-[0.06em] text-muted uppercase">Your Review *</label>
+                <label className="mb-1.5 block font-mono text-[11px] tracking-[0.06em] text-muted uppercase">
+                  {isBn ? r.quoteLabel : 'Your Review *'}
+                </label>
                 <textarea
                   rows={3}
                   required
                   value={quote}
                   onChange={(e) => setQuote(e.target.value)}
-                  placeholder="How did the project or automation help your business?"
+                  placeholder={isBn ? r.quotePlaceholder : 'How did the project or automation help your business?'}
                   className="w-full rounded-xl border border-line bg-paper px-3.5 py-2.5 text-sm text-ink focus:border-brand focus:bg-white focus:outline-none"
                 />
               </div>
@@ -1955,7 +2183,7 @@ function ReviewModal({
                   onClick={onClose}
                   className="rounded-full border border-line bg-white px-5 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-paper"
                 >
-                  Close
+                  {isBn ? r.close : 'Close'}
                 </button>
                 <button
                   type="submit"
@@ -1963,7 +2191,7 @@ function ReviewModal({
                   className="inline-flex items-center gap-2 rounded-full bg-ink px-6 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand disabled:opacity-50"
                 >
                   {submitting && <Loader2 size={15} className="animate-spin" />}
-                  Submit Review
+                  {isBn ? r.submit : 'Submit Review'}
                 </button>
               </div>
             </form>
@@ -1975,6 +2203,8 @@ function ReviewModal({
 }
 
 function ReviewsSection({ reviews, projects }: { reviews: ReviewsContent; projects: ProjectItem[] }) {
+  const { isBn } = useLanguage()
+  const r = BN_COPY.reviews
   const [modalOpen, setModalOpen] = useState(false)
   const approvedReviews = reviews.items.filter((item) => item.approved)
 
@@ -1984,7 +2214,11 @@ function ReviewsSection({ reviews, projects }: { reviews: ReviewsContent; projec
   return (
     <section id="reviews" className="bg-white pt-24 pb-8">
       <div className={container}>
-        <SectionHeading eyebrow={reviews.eyebrow} title={reviews.title} subtitle={reviews.subtitle} />
+        <SectionHeading
+          eyebrow={isBn ? r.eyebrow : reviews.eyebrow}
+          title={isBn ? r.title : reviews.title}
+          subtitle={isBn ? r.subtitle : reviews.subtitle}
+        />
 
         {approvedReviews.length > 0 ? (
           <>
@@ -2035,7 +2269,7 @@ function ReviewsSection({ reviews, projects }: { reviews: ReviewsContent; projec
                   className="inline-flex items-center gap-2 rounded-full border border-line bg-white px-6 py-3 text-sm font-medium text-ink transition-colors hover:border-ink/25 hover:bg-paper"
                 >
                   <MessageSquarePlus size={16} />
-                  {reviews.ctaLabel}
+                  {isBn ? r.ctaLabel : reviews.ctaLabel}
                 </button>
               </Reveal>
             )}
@@ -2044,8 +2278,12 @@ function ReviewsSection({ reviews, projects }: { reviews: ReviewsContent; projec
           <Reveal delay={0.05} className="mt-10">
             <div className="flex flex-col items-center justify-between gap-4 rounded-3xl border border-line bg-paper p-6 text-center sm:flex-row sm:px-8 sm:text-left">
               <div>
-                <p className="font-display text-lg font-bold tracking-[-0.02em] text-ink">Worked together recently?</p>
-                <p className="mt-1 text-sm text-body">Share a quick review about your website, web app, or automation project.</p>
+                <p className="font-display text-lg font-bold tracking-[-0.02em] text-ink">
+                  {isBn ? r.emptyTitle : 'Worked together recently?'}
+                </p>
+                <p className="mt-1 text-sm text-body">
+                  {isBn ? r.emptySubtitle : 'Share a quick review about your website, web app, or automation project.'}
+                </p>
               </div>
               <button
                 type="button"
@@ -2053,7 +2291,7 @@ function ReviewsSection({ reviews, projects }: { reviews: ReviewsContent; projec
                 className="inline-flex shrink-0 items-center gap-2 rounded-full bg-ink px-6 py-3 text-sm font-medium text-white transition-colors hover:bg-brand"
               >
                 <MessageSquarePlus size={16} />
-                {reviews.ctaLabel}
+                {isBn ? r.ctaLabel : reviews.ctaLabel}
               </button>
             </div>
           </Reveal>
@@ -2157,7 +2395,8 @@ function setMetaTag(selector: string, attrName: string, attrValue: string, conte
   el.setAttribute('content', content)
 }
 
-function PortfolioHome() {
+function PortfolioHomeInner() {
+  const { isBn } = useLanguage()
   const [portfolio, setPortfolio] = useState<PortfolioData>(DEFAULT_PORTFOLIO_DATA)
 
   useEffect(() => {
@@ -2197,7 +2436,7 @@ function PortfolioHome() {
   const bookingUrl = portfolio.footer.bookingUrl
 
   return (
-    <>
+    <div className={isBn ? 'lang-bn' : undefined}>
       <Navbar
         siteMeta={portfolio.siteMeta}
         bookingUrl={bookingUrl}
@@ -2223,7 +2462,15 @@ function PortfolioHome() {
         <Contact footer={portfolio.footer} />
       </main>
       <BackToTop />
-    </>
+    </div>
+  )
+}
+
+function PortfolioHome() {
+  return (
+    <LanguageProvider>
+      <PortfolioHomeInner />
+    </LanguageProvider>
   )
 }
 

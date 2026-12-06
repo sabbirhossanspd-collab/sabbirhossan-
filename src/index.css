@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap');
 @import 'tailwindcss';
 
 @theme {
@@ -62,5 +62,26 @@
   .no-scrollbar {
     -ms-overflow-style: none;
     scrollbar-width: none;
+  }
+
+  .lang-bn {
+    --font-sans: 'Hind Siliguri', 'Inter', ui-sans-serif, system-ui, sans-serif;
+    --font-display: 'Hind Siliguri', 'Plus Jakarta Sans', 'Inter', ui-sans-serif, system-ui, sans-serif;
+    font-family: var(--font-sans);
+    line-height: 1.75;
+  }
+
+  .lang-bn h1,
+  .lang-bn h2,
+  .lang-bn h3,
+  .lang-bn h4 {
+    font-family: var(--font-display);
+    line-height: 1.38;
+    letter-spacing: -0.01em;
+  }
+
+  .lang-bn p,
+  .lang-bn li {
+    line-height: 1.75;
   }
 }
