@@ -105,9 +105,11 @@ export type StackItem = {
 
 export type StackGroup = {
   category: string
+  indexLabel?: string
   subtitle?: string
   icon?: string
   items: StackItem[]
+  specs?: string[]
 }
 
 export type StackContent = {
@@ -372,6 +374,7 @@ export const DEFAULT_STACK: StackContent = {
   groups: [
     {
       category: 'Web & Full-Stack',
+      indexLabel: '01 / FRONTEND',
       subtitle: 'Fast interfaces and production-ready SaaS apps.',
       icon: 'Layers',
       items: [
@@ -382,22 +385,29 @@ export const DEFAULT_STACK: StackContent = {
         { name: 'PWA', icon: 'Smartphone' },
         { name: 'Figma', icon: 'PenTool' },
       ],
+      specs: ['Responsive PWA', 'SEO Ready', 'Fast Load'],
     },
     {
       category: 'Backend & Cloud',
-      subtitle: 'Serverless databases, auth, and global edge hosting.',
+      indexLabel: '02 / INFRASTRUCTURE',
+      subtitle: 'Secure auth, scalable databases, and global edge infrastructure.',
       icon: 'Database',
       items: [
         { name: 'Supabase', icon: 'Database' },
         { name: 'PostgreSQL', icon: 'Database' },
-        { name: 'Vercel', icon: 'Triangle' },
-        { name: 'Cloudflare', icon: 'Globe' },
+        { name: 'Auth & RLS Security', icon: 'Shield' },
+        { name: 'Next.js API Routes', icon: 'Braces' },
+        { name: 'Vercel Edge', icon: 'Triangle' },
+        { name: 'Cloudflare & DNS', icon: 'Globe' },
         { name: 'Cloudinary', icon: 'Server' },
-        { name: 'REST APIs', icon: 'Webhook' },
+        { name: 'Webhooks & Cron', icon: 'Webhook' },
+        { name: 'REST APIs', icon: 'Plug' },
       ],
+      specs: ['Serverless', 'Row-Level Security', 'Zero-Downtime'],
     },
     {
       category: 'AI, RAG & Automation',
+      indexLabel: '03 / INTELLIGENCE',
       subtitle: 'Custom knowledge bots, agents, and automated workflows.',
       icon: 'Bot',
       items: [
@@ -410,6 +420,7 @@ export const DEFAULT_STACK: StackContent = {
         { name: 'Meta Graph API', icon: 'Network' },
         { name: 'CRM & Sheets Sync', icon: 'Table' },
       ],
+      specs: ['Custom Agents', '24/7 Workflows', 'API Synced'],
     },
   ],
 }
@@ -823,7 +834,18 @@ function normalizeStack(raw: unknown): StackContent {
       if (items.length === 0) continue
       const subtitle = pickOptionalString(rec, ['subtitle', 'description', 'summary'], '') || undefined
       const icon = pickOptionalString(rec, ['icon', 'iconName', 'icon_name'], '') || undefined
-      groups.push({ category, ...(subtitle ? { subtitle } : {}), ...(icon ? { icon } : {}), items })
+      const indexLabel = pickOptionalString(rec, ['indexLabel', 'index_label'], '') || undefined
+      const specs = Array.isArray(rec.specs)
+        ? rec.specs.map((s) => (typeof s === 'string' ? s.trim() : '')).filter(Boolean)
+        : undefined
+      groups.push({
+        category,
+        ...(indexLabel ? { indexLabel } : {}),
+        ...(subtitle ? { subtitle } : {}),
+        ...(icon ? { icon } : {}),
+        items,
+        ...(specs && specs.length > 0 ? { specs } : {}),
+      })
     }
   } else if (Array.isArray(data.items)) {
     const grouped = new Map<string, StackItem[]>()

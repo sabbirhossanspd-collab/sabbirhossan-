@@ -1248,7 +1248,11 @@ function Work({
 
 /* ------------------------------ stack ------------------------------ */
 
-const DEFAULT_STACK_GROUP_FALLBACK_ICONS = ['layers', 'database', 'bot'] as const
+const DEFAULT_STACK_GROUP_META = [
+  { icon: 'layers', indexLabel: '01 / FRONTEND', specs: ['Responsive PWA', 'SEO Ready', 'Fast Load'] },
+  { icon: 'database', indexLabel: '02 / INFRASTRUCTURE', specs: ['Serverless', 'Row-Level Security', 'Zero-Downtime'] },
+  { icon: 'bot', indexLabel: '03 / INTELLIGENCE', specs: ['Custom Agents', '24/7 Workflows', 'API Synced'] },
+] as const
 
 function Stack({ stack }: { stack: StackContent }) {
   return (
@@ -1258,39 +1262,60 @@ function Stack({ stack }: { stack: StackContent }) {
           <SectionHeading eyebrow={stack.eyebrow} title={stack.title} />
 
           <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-3">
-            {stack.groups.map((group, idx) => (
-              <article
-                key={group.category}
-                className="flex flex-col rounded-2xl border border-line bg-white p-6 transition-colors hover:border-ink/20"
-              >
-                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-tint text-brand">
-                  {renderPortfolioIcon(
-                    group.icon ?? DEFAULT_STACK_GROUP_FALLBACK_ICONS[idx % DEFAULT_STACK_GROUP_FALLBACK_ICONS.length],
-                    20,
-                    DEFAULT_STACK_GROUP_FALLBACK_ICONS[idx % DEFAULT_STACK_GROUP_FALLBACK_ICONS.length],
-                  )}
-                </span>
+            {stack.groups.map((group, idx) => {
+              const fallback = DEFAULT_STACK_GROUP_META[idx % DEFAULT_STACK_GROUP_META.length]
+              const indexLabel = group.indexLabel || fallback.indexLabel
+              const specs = group.specs && group.specs.length > 0 ? group.specs : fallback.specs
 
-                <h3 className="mt-4 font-display text-lg font-bold tracking-[-0.02em] text-ink">
-                  {group.category}
-                </h3>
-
-                {group.subtitle && (
-                  <p className="mt-1.5 text-sm leading-relaxed text-body">{group.subtitle}</p>
-                )}
-
-                <div className="mt-5 flex flex-wrap gap-2">
-                  {group.items.map((item) => (
-                    <span
-                      key={item.name}
-                      className="rounded-full border border-line bg-paper px-3 py-1 font-mono text-[11.5px] font-medium text-ink"
-                    >
-                      {item.name}
+              return (
+                <article
+                  key={group.category}
+                  className="flex h-full flex-col rounded-2xl border border-neutral-200/80 bg-white p-6 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_1px_2px_rgba(17,22,20,0.03)] transition-all duration-200 hover:-translate-y-0.5 hover:border-neutral-300 hover:shadow-[0_8px_30px_rgb(0,0,0,0.04)]"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-200/60 bg-gradient-to-br from-emerald-50/90 to-teal-50/60 text-brand shadow-[inset_0_1px_0_rgba(255,255,255,0.85)]">
+                      {renderPortfolioIcon(group.icon ?? fallback.icon, 20, fallback.icon)}
                     </span>
-                  ))}
-                </div>
-              </article>
-            ))}
+                    <span className="pt-1 font-mono text-[11px] tracking-wider text-neutral-400 uppercase">
+                      {indexLabel}
+                    </span>
+                  </div>
+
+                  <h3 className="mt-5 font-display text-lg font-bold tracking-[-0.02em] text-ink">
+                    {group.category}
+                  </h3>
+
+                  {group.subtitle && (
+                    <p className="mt-1.5 text-sm leading-relaxed text-body">{group.subtitle}</p>
+                  )}
+
+                  <div className="mt-5 flex flex-wrap gap-1.5">
+                    {group.items.map((item) => (
+                      <span
+                        key={item.name}
+                        className="rounded-full border border-neutral-200/70 bg-paper px-2.5 py-1 font-mono text-xs font-medium text-ink transition-colors hover:border-neutral-300"
+                      >
+                        {item.name}
+                      </span>
+                    ))}
+                  </div>
+
+                  <div className="mt-auto pt-6">
+                    <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 border-t border-neutral-100 pt-4">
+                      {specs.map((spec) => (
+                        <span
+                          key={spec}
+                          className="inline-flex items-center gap-1.5 font-mono text-[11px] text-neutral-500"
+                        >
+                          <span className="h-1.5 w-1.5 rounded-full bg-brand" />
+                          {spec}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </article>
+              )
+            })}
           </div>
         </div>
       </div>
