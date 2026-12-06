@@ -1,3 +1,4 @@
+import { PROJECTS } from '../data/projects'
 import { supabase } from './supabase'
 
 export type SiteMetaContent = {
@@ -23,6 +24,12 @@ export type ProjectUiOverride = {
   liveLabel?: string
   badgeTone?: 'brand' | 'neutral'
   solutionHighlight?: string
+  status?: string
+  filterTag?: string
+  categoryLabel?: string
+  tagline?: string
+  whatIBuilt?: string
+  features?: string[]
 }
 
 export type WorkMetaContent = {
@@ -32,6 +39,7 @@ export type WorkMetaContent = {
   filterTabs: string[]
   defaultVideoLabel: string
   defaultLiveLabel: string
+  hideEmptyProjectsFallback?: boolean
   projectOverrides: Record<string, ProjectUiOverride>
 }
 
@@ -202,12 +210,17 @@ export type ProjectItem = {
   id: string
   title: string
   badge: string
+  status: string
   badgeTone: 'brand' | 'neutral'
   role: string
   category: string
+  filterTag: string
   tags: string[]
+  tagline: string
   problem: string
   solution: string
+  whatIBuilt: string
+  features: string[]
   solutionHighlight?: string
   impact: string
   videoLabel: string
@@ -268,9 +281,10 @@ export const DEFAULT_WORK_META: WorkMetaContent = {
   eyebrow: 'Case studies',
   title: 'Selected Work',
   allFilterLabel: 'All',
-  filterTabs: ['SaaS', 'Web', 'Automation'],
-  defaultVideoLabel: 'Watch Walkthrough (Loom)',
-  defaultLiveLabel: 'Visit Live Site',
+  filterTabs: ['SaaS', 'Web'],
+  defaultVideoLabel: 'View Case Study',
+  defaultLiveLabel: 'Live Site',
+  hideEmptyProjectsFallback: false,
   projectOverrides: {},
 }
 
@@ -410,52 +424,31 @@ export const DEFAULT_FOOTER: FooterContent = {
   copyright: '© 2026 Md Sabbir Hossan. All rights reserved.',
 }
 
-export const DEFAULT_PROJECTS: ProjectItem[] = [
-  {
-    id: 'truemargin',
-    title: 'TrueMargin Hub',
-    badge: 'LIVE SAAS PRODUCT',
-    badgeTone: 'brand',
-    role: 'Founder & Full-Stack Developer',
-    category: 'SaaS',
-    tags: ['SaaS', 'Web'],
-    problem:
-      'E-commerce merchants lose visibility into true net profit when courier fees, returns, ad spend, and COGS sit across scattered spreadsheets.',
-    solution:
-      'Built a full-stack profit-tracking and order analytics web app with Google Auth, Supabase, and automated courier CSV parsing.',
-    solutionHighlight: 'Google Auth, Supabase, and automated courier CSV parsing',
-    impact: 'Instant per-order net margin clarity without hours of manual reconciliation.',
-    videoLabel: 'Watch 90s Walkthrough (Loom)',
-    liveLabel: 'Visit Live Site',
-    loomUrl: '',
-    previewType: 'truemargin',
-    imageUrl: '',
-    chips: ['Next.js', 'React', 'Supabase', 'Vercel'],
-    liveUrl: 'https://www.truemarginhub.store/',
-    sortOrder: 1,
-  },
-  {
-    id: 'agency',
-    title: 'Client Agency Website',
-    badge: 'CLIENT DELIVERY',
-    badgeTone: 'neutral',
-    role: 'Full-Stack Builder & Integrator',
-    category: 'Web',
-    tags: ['Web', 'Automation'],
-    problem: 'Slow, outdated agency website with manual lead intake causing prospect drop-off.',
-    solution:
-      'Engineered a fast, minimalist website with end-to-end tool integrations, automated lead routing, and frictionless booking.',
-    solutionHighlight: 'end-to-end tool integrations, automated lead routing, and frictionless booking',
-    impact: 'Eliminated manual intake work and accelerated discovery call turnaround.',
-    videoLabel: 'Watch 60s Walkthrough (Loom)',
-    liveLabel: 'Visit Live Site',
-    loomUrl: '',
-    previewType: 'agency',
-    imageUrl: '',
-    chips: ['Next.js', 'Tailwind CSS', 'Integrations', 'Automation'],
-    sortOrder: 2,
-  },
-]
+export const DEFAULT_PROJECTS: ProjectItem[] = PROJECTS.map((project, index) => ({
+  id: project.id,
+  title: project.title,
+  badge: project.status,
+  status: project.status,
+  badgeTone: /live|beta|mvp/i.test(project.status) ? 'brand' : 'neutral',
+  role: project.category,
+  category: project.category,
+  filterTag: project.filterTag,
+  tags: [project.filterTag],
+  tagline: project.tagline,
+  problem: project.problem,
+  solution: project.whatIBuilt,
+  whatIBuilt: project.whatIBuilt,
+  features: project.features,
+  impact: project.tagline,
+  videoLabel: 'View Case Study',
+  liveLabel: 'Live Site',
+  loomUrl: '',
+  previewType: project.id,
+  imageUrl: project.image,
+  chips: project.techStack,
+  liveUrl: project.liveUrl || undefined,
+  sortOrder: index + 1,
+}))
 
 export const DEFAULT_PORTFOLIO_DATA: PortfolioData = {
   siteMeta: DEFAULT_SITE_META,
@@ -603,11 +596,20 @@ function normalizeWorkMeta(raw: unknown): WorkMetaContent {
       const rec = asRecord(val)
       if (!rec) continue
       const badgeToneRaw = pickOptionalString(rec, ['badgeTone'], '').toLowerCase()
+      const featuresList = Array.isArray(rec.features)
+        ? rec.features.map((f) => (typeof f === 'string' ? f.trim() : '')).filter(Boolean)
+        : undefined
       projectOverrides[key] = {
         videoLabel: pickOptionalString(rec, ['videoLabel'], '') || undefined,
         liveLabel: pickOptionalString(rec, ['liveLabel'], '') || undefined,
         badgeTone: badgeToneRaw === 'brand' || badgeToneRaw === 'neutral' ? badgeToneRaw : undefined,
         solutionHighlight: pickOptionalString(rec, ['solutionHighlight'], '') || undefined,
+        status: pickOptionalString(rec, ['status'], '') || undefined,
+        filterTag: pickOptionalString(rec, ['filterTag'], '') || undefined,
+        categoryLabel: pickOptionalString(rec, ['categoryLabel'], '') || undefined,
+        tagline: pickOptionalString(rec, ['tagline'], '') || undefined,
+        whatIBuilt: pickOptionalString(rec, ['whatIBuilt'], '') || undefined,
+        features: featuresList && featuresList.length > 0 ? featuresList : undefined,
       }
     }
   }
@@ -619,6 +621,7 @@ function normalizeWorkMeta(raw: unknown): WorkMetaContent {
     filterTabs: pickStringArray(data.filterTabs ?? data.filter_tabs, DEFAULT_WORK_META.filterTabs),
     defaultVideoLabel: pickString(data, ['defaultVideoLabel', 'default_video_label'], DEFAULT_WORK_META.defaultVideoLabel),
     defaultLiveLabel: pickString(data, ['defaultLiveLabel', 'default_live_label'], DEFAULT_WORK_META.defaultLiveLabel),
+    hideEmptyProjectsFallback: Boolean(data.hideEmptyProjectsFallback),
     projectOverrides,
   }
 }
@@ -989,39 +992,50 @@ function normalizeProjectRow(row: UnknownRecord, idx: number): ProjectItem | nul
   const title = pickOptionalString(row, ['title', 'name'])
   if (!title) return null
 
-  const badge = pickString(row, ['badge', 'tag', 'status_badge', 'label'], 'PROJECT')
+  const badge = pickString(row, ['status', 'badge', 'tag', 'status_badge', 'label'], 'PROJECT')
   const explicitTone = pickOptionalString(row, ['badge_tone', 'badgeTone'], '').toLowerCase()
   const inferredTone: 'brand' | 'neutral' =
-    explicitTone === 'brand' || (!explicitTone && /live|saas|featured/i.test(badge)) ? 'brand' : 'neutral'
+    explicitTone === 'brand' || (!explicitTone && /live|beta|mvp|saas|featured/i.test(badge)) ? 'brand' : 'neutral'
 
   const categoryRaw = pickOptionalString(row, ['category'], '')
   const splitCategories = categoryRaw
     ? categoryRaw
-        .split(',')
+        .split(/[,/]/)
         .map((s) => s.trim())
         .filter(Boolean)
     : []
   const rawTags = pickStringArray(row.tags ?? row.categories ?? splitCategories, splitCategories.length > 0 ? splitCategories : ['Web'])
   const tags = Array.from(new Set([...splitCategories, ...rawTags])).filter(Boolean)
-  const category = splitCategories[0] || tags[0] || 'Web'
+  const filterTag = pickOptionalString(row, ['filter_tag', 'filterTag'], '') || tags[0] || 'Web'
+  const category = categoryRaw || tags[0] || 'Web'
 
   const chips = pickStringArray(row.chips ?? row.tech_stack ?? row.stack ?? row.technologies, [])
   const liveUrl = pickOptionalString(row, ['live_url', 'liveUrl', 'url', 'website_url'])
+  const solution = pickOptionalString(row, ['solution', 'what_i_built', 'whatIBuilt', 'description', 'approach'], '')
+  const impact = pickOptionalString(row, ['impact', 'tagline', 'result', 'outcome', 'summary'], '')
+  const tagline = pickOptionalString(row, ['tagline'], '') || impact
+  const whatIBuilt = pickOptionalString(row, ['what_i_built', 'whatIBuilt'], '') || solution
+  const features = pickStringArray(row.features, [])
 
   return {
     id: String(row.id ?? row.slug ?? `project-${idx}`),
     title,
     badge,
+    status: badge,
     badgeTone: inferredTone,
-    role: pickString(row, ['role', 'subtitle'], 'Full-Stack Builder'),
+    role: pickString(row, ['role', 'subtitle'], category),
     category,
-    tags,
+    filterTag,
+    tags: Array.from(new Set([filterTag, ...tags])).filter(Boolean),
+    tagline,
     problem: pickOptionalString(row, ['problem', 'challenge', 'summary'], ''),
-    solution: pickOptionalString(row, ['solution', 'description', 'approach'], ''),
+    solution,
+    whatIBuilt,
+    features,
     solutionHighlight: pickOptionalString(row, ['solution_highlight', 'solutionHighlight'], '') || undefined,
-    impact: pickOptionalString(row, ['impact', 'result', 'outcome'], ''),
-    videoLabel: pickString(row, ['video_label', 'videoLabel', 'walkthrough_label'], 'Watch Walkthrough (Loom)'),
-    liveLabel: pickString(row, ['live_label', 'liveLabel'], 'Visit Live Site'),
+    impact,
+    videoLabel: pickString(row, ['video_label', 'videoLabel', 'walkthrough_label'], 'View Case Study'),
+    liveLabel: pickString(row, ['live_label', 'liveLabel'], 'Live Site'),
     loomUrl: pickOptionalString(row, ['loom_url', 'loomUrl', 'video_url', 'videoUrl'], ''),
     previewType: pickOptionalString(row, ['preview_type', 'previewType', 'slug'], '') || undefined,
     imageUrl: pickOptionalString(row, ['image_url', 'imageUrl', 'thumbnail_url', 'thumbnailUrl', 'preview_image_url'], ''),
@@ -1136,8 +1150,8 @@ export async function fetchPortfolioData(): Promise<PortfolioData> {
 
       if (normalized.length > 0) {
         projects = normalized
-      } else if (hasSiteContent) {
-        // When site_content already exists in DB, respect an intentionally empty projects table.
+      } else if (workMeta.hideEmptyProjectsFallback) {
+        // Respect when an admin explicitly deleted all projects from /admin.
         projects = []
       }
     } else if (projectsResult.error) {
@@ -1146,9 +1160,24 @@ export async function fetchPortfolioData(): Promise<PortfolioData> {
 
     projects = projects.map((project) => {
       const override = workMeta.projectOverrides[project.id] ?? workMeta.projectOverrides[project.title]
+      const status = override?.status || project.status || project.badge
+      const filterTag = override?.filterTag || project.filterTag
+      const category = override?.categoryLabel || project.category
+      const tagline = override?.tagline || project.tagline
+      const whatIBuilt = override?.whatIBuilt || project.whatIBuilt
+      const features = override?.features && override.features.length > 0 ? override.features : project.features
       return {
         ...project,
-        videoLabel: override?.videoLabel || (project.videoLabel !== 'Watch Walkthrough (Loom)' ? project.videoLabel : workMeta.defaultVideoLabel),
+        status,
+        badge: status,
+        category,
+        filterTag,
+        tags: Array.from(new Set([filterTag, ...project.tags])).filter(Boolean),
+        tagline,
+        whatIBuilt,
+        solution: whatIBuilt,
+        features,
+        videoLabel: override?.videoLabel || (project.videoLabel !== 'View Case Study' ? project.videoLabel : workMeta.defaultVideoLabel),
         liveLabel: override?.liveLabel || project.liveLabel || workMeta.defaultLiveLabel,
         badgeTone: override?.badgeTone || project.badgeTone,
         solutionHighlight: override?.solutionHighlight || project.solutionHighlight,
@@ -1358,12 +1387,20 @@ export async function seedDefaultProjects(): Promise<ProjectItem[]> {
         liveLabel: def.liveLabel,
         badgeTone: def.badgeTone,
         solutionHighlight: def.solutionHighlight,
+        status: def.status,
+        filterTag: def.filterTag,
+        categoryLabel: def.category,
+        tagline: def.tagline,
+        whatIBuilt: def.whatIBuilt,
+        features: def.features,
       }
     }
   })
 
   await upsertSiteContentSection('work', {
     ...currentWork,
+    filterTabs: ['SaaS', 'Web'],
+    hideEmptyProjectsFallback: false,
     projectOverrides: overrides,
   })
 
@@ -1372,6 +1409,15 @@ export async function seedDefaultProjects(): Promise<ProjectItem[]> {
     return def
       ? {
           ...proj,
+          status: def.status,
+          badge: def.status,
+          category: def.category,
+          filterTag: def.filterTag,
+          tags: def.tags,
+          tagline: def.tagline,
+          whatIBuilt: def.whatIBuilt,
+          solution: def.whatIBuilt,
+          features: def.features,
           videoLabel: def.videoLabel,
           liveLabel: def.liveLabel,
           badgeTone: def.badgeTone,

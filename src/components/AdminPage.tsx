@@ -214,13 +214,16 @@ type ToastState = {
 type ProjectDraft = {
   id?: string
   title: string
+  categoryLabel: string
   tagsInput: string
   tag: string
   badgeTone: 'brand' | 'neutral'
   role: string
+  tagline: string
   problem: string
   solution: string
   solutionHighlight: string
+  featuresInput: string
   impact: string
   techStackInput: string
   liveUrl: string
@@ -234,36 +237,42 @@ type ProjectDraft = {
 function emptyProjectDraft(nextOrder: number, workMeta: WorkMetaContent): ProjectDraft {
   return {
     title: '',
+    categoryLabel: 'Web / Custom App',
     tagsInput: 'Web',
-    tag: 'CLIENT DELIVERY',
+    tag: 'Client Delivery',
     badgeTone: 'neutral',
     role: '',
+    tagline: '',
     problem: '',
     solution: '',
     solutionHighlight: '',
+    featuresInput: '',
     impact: '',
     techStackInput: '',
     liveUrl: '',
-    liveLabel: workMeta.defaultLiveLabel || 'Visit Live Site',
+    liveLabel: workMeta.defaultLiveLabel || 'Live Site',
     loomUrl: '',
-    videoLabel: workMeta.defaultVideoLabel || 'Watch Walkthrough (Loom)',
+    videoLabel: workMeta.defaultVideoLabel || 'View Case Study',
     imageUrl: '',
     sortOrder: nextOrder,
   }
 }
 
 function projectToDraft(project: ProjectItem): ProjectDraft {
-  const tags = project.tags.length > 0 ? project.tags : [project.category || 'Web']
+  const tags = project.tags.length > 0 ? project.tags : [project.filterTag || 'Web']
   return {
     id: project.id,
     title: project.title,
+    categoryLabel: project.category,
     tagsInput: tags.join(', '),
-    tag: project.badge,
+    tag: project.status || project.badge,
     badgeTone: project.badgeTone,
     role: project.role,
+    tagline: project.tagline || project.impact,
     problem: project.problem,
-    solution: project.solution,
+    solution: project.whatIBuilt || project.solution,
     solutionHighlight: project.solutionHighlight ?? '',
+    featuresInput: (project.features ?? []).join('\n'),
     impact: project.impact,
     techStackInput: project.chips.join(', '),
     liveUrl: project.liveUrl ?? '',
@@ -659,19 +668,30 @@ export default function AdminPage() {
         .map((item) => item.trim())
         .filter(Boolean)
       const resolvedTags = tags.length > 0 ? tags : ['Web']
+      const features = projectDraft.featuresInput
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+      const resolvedTagline = projectDraft.tagline.trim() || projectDraft.impact.trim()
+      const resolvedCategoryLabel = projectDraft.categoryLabel.trim() || resolvedTags[0]
 
       const payload = toProjectPayload(
         {
           title: projectDraft.title,
           badge: projectDraft.tag,
+          status: projectDraft.tag,
           badgeTone: projectDraft.badgeTone,
-          role: projectDraft.role,
+          role: projectDraft.role || resolvedCategoryLabel,
           category: resolvedTags[0],
+          filterTag: resolvedTags[0],
           tags: resolvedTags,
+          tagline: resolvedTagline,
           problem: projectDraft.problem,
           solution: projectDraft.solution,
+          whatIBuilt: projectDraft.solution,
+          features,
           solutionHighlight: projectDraft.solutionHighlight,
-          impact: projectDraft.impact,
+          impact: resolvedTagline,
           videoLabel: projectDraft.videoLabel.trim() || workMeta.defaultVideoLabel,
           liveLabel: projectDraft.liveLabel.trim() || workMeta.defaultLiveLabel,
           loomUrl: projectDraft.loomUrl,
@@ -696,6 +716,7 @@ export default function AdminPage() {
 
       const nextWorkMeta: WorkMetaContent = {
         ...workMeta,
+        hideEmptyProjectsFallback: false,
         projectOverrides: {
           ...workMeta.projectOverrides,
           [savedProject.id]: {
@@ -703,6 +724,12 @@ export default function AdminPage() {
             liveLabel: projectDraft.liveLabel.trim() || undefined,
             badgeTone: projectDraft.badgeTone,
             solutionHighlight: projectDraft.solutionHighlight.trim() || undefined,
+            status: projectDraft.tag.trim() || undefined,
+            filterTag: resolvedTags[0],
+            categoryLabel: resolvedCategoryLabel,
+            tagline: resolvedTagline || undefined,
+            whatIBuilt: projectDraft.solution.trim() || undefined,
+            features: features.length > 0 ? features : undefined,
           },
         },
       }
@@ -711,6 +738,13 @@ export default function AdminPage() {
 
       const mergedSaved: ProjectItem = {
         ...savedProject,
+        status: projectDraft.tag.trim() || savedProject.status,
+        badge: projectDraft.tag.trim() || savedProject.badge,
+        category: resolvedCategoryLabel,
+        filterTag: resolvedTags[0],
+        tagline: resolvedTagline,
+        whatIBuilt: projectDraft.solution,
+        features,
         videoLabel: projectDraft.videoLabel.trim() || workMeta.defaultVideoLabel,
         liveLabel: projectDraft.liveLabel.trim() || workMeta.defaultLiveLabel,
         badgeTone: projectDraft.badgeTone,
@@ -743,6 +777,11 @@ export default function AdminPage() {
       setIsProjectsEmpty(remaining.length === 0)
       if (remaining.length > 0) {
         await persistProjectOrder(remaining)
+      }
+      if (remaining.length === 0) {
+        const nextWorkMeta: WorkMetaContent = { ...workMeta, hideEmptyProjectsFallback: true }
+        await upsertSiteContentSection('work', nextWorkMeta)
+        setWorkMeta(nextWorkMeta)
       }
       setConfirmDeleteId(null)
       if (projectDraft?.id === id) setProjectDraft(null)
@@ -1978,18 +2017,29 @@ export default function AdminPage() {
                     </div>
 
                     <div>
-                      <label className={labelClass}>Role</label>
+                      <label className={labelClass}>Category Display Label</label>
                       <input
                         type="text"
-                        value={projectDraft.role}
-                        onChange={(e) => setProjectDraft((prev) => (prev ? { ...prev, role: e.target.value } : prev))}
-                        placeholder="Founder & Full-Stack Developer"
+                        value={projectDraft.categoryLabel}
+                        onChange={(e) => setProjectDraft((prev) => (prev ? { ...prev, categoryLabel: e.target.value } : prev))}
+                        placeholder="SaaS / Full-Stack"
                         className={inputClass}
                       />
                     </div>
 
                     <div className="md:col-span-2">
-                      <label className={labelClass}>Problem</label>
+                      <label className={labelClass}>Tagline (2-line Card Summary)</label>
+                      <input
+                        type="text"
+                        value={projectDraft.tagline}
+                        onChange={(e) => setProjectDraft((prev) => (prev ? { ...prev, tagline: e.target.value } : prev))}
+                        placeholder="Short unit-economics or value proposition summary"
+                        className={inputClass}
+                      />
+                    </div>
+
+                    <div className="md:col-span-2">
+                      <label className={labelClass}>The Problem</label>
                       <textarea
                         rows={2}
                         value={projectDraft.problem}
@@ -1999,11 +2049,24 @@ export default function AdminPage() {
                     </div>
 
                     <div className="md:col-span-2">
-                      <label className={labelClass}>Solution</label>
+                      <label className={labelClass}>What I Built (Solution)</label>
                       <textarea
                         rows={2}
                         value={projectDraft.solution}
                         onChange={(e) => setProjectDraft((prev) => (prev ? { ...prev, solution: e.target.value } : prev))}
+                        className={inputClass}
+                      />
+                    </div>
+
+                    <div className="md:col-span-2">
+                      <label className={labelClass}>Key Features (One Per Line, e.g. Feature Title: Description)</label>
+                      <textarea
+                        rows={4}
+                        value={projectDraft.featuresInput}
+                        onChange={(e) =>
+                          setProjectDraft((prev) => (prev ? { ...prev, featuresInput: e.target.value } : prev))
+                        }
+                        placeholder="SKU & Historical COGS Registry: Track per-unit costs without corrupting past profit history."
                         className={inputClass}
                       />
                     </div>
@@ -2016,17 +2079,18 @@ export default function AdminPage() {
                         onChange={(e) =>
                           setProjectDraft((prev) => (prev ? { ...prev, solutionHighlight: e.target.value } : prev))
                         }
-                        placeholder="Exact phrase inside Solution to bold"
+                        placeholder="Exact phrase inside What I Built to bold"
                         className={inputClass}
                       />
                     </div>
 
                     <div>
-                      <label className={labelClass}>Impact</label>
+                      <label className={labelClass}>Role / Subtitle (Optional)</label>
                       <input
                         type="text"
-                        value={projectDraft.impact}
-                        onChange={(e) => setProjectDraft((prev) => (prev ? { ...prev, impact: e.target.value } : prev))}
+                        value={projectDraft.role}
+                        onChange={(e) => setProjectDraft((prev) => (prev ? { ...prev, role: e.target.value } : prev))}
+                        placeholder="Founder & Full-Stack Developer"
                         className={inputClass}
                       />
                     </div>

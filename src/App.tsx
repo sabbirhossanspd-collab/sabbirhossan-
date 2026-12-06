@@ -12,7 +12,6 @@ import {
   Menu,
   MessageCircle,
   MessageSquarePlus,
-  Play,
   Send,
   Star,
   User,
@@ -486,23 +485,81 @@ function GenericProjectPreview({ url, title }: { url?: string; title: string }) 
   )
 }
 
+function PharmaKhataPreview() {
+  return (
+    <div className="absolute inset-0 flex flex-col bg-paper">
+      <BrowserBar url="pharmakhata.app" />
+      <div className="grid flex-1 grid-cols-12 gap-3 p-4">
+        <div className="col-span-4 flex flex-col gap-2 rounded-lg border border-line bg-white p-3">
+          <span className="inline-flex h-5 w-14 items-center justify-center rounded-full bg-brand-tint font-mono text-[9px] text-brand-deep">
+            EN / BN
+          </span>
+          <Bar w="80%" className="mt-1" />
+          <Bar w="62%" />
+          <Bar w="70%" />
+          <span className="mt-auto h-5 w-full rounded-full bg-brand/85" />
+        </div>
+        <div className="col-span-8 flex flex-col gap-2.5">
+          <div className="grid grid-cols-3 gap-2">
+            {['bg-brand/70', 'bg-ink/20', 'bg-brand/40'].map((tone, i) => (
+              <div key={i} className="rounded-lg border border-line bg-white p-2.5">
+                <Bar w="55%" />
+                <span className={`mt-2 block h-2.5 w-3/4 rounded-full ${tone}`} />
+              </div>
+            ))}
+          </div>
+          <div className="flex flex-1 flex-col justify-center gap-2 rounded-lg border border-line bg-white p-3">
+            {['84%', '68%', '76%'].map((w, i) => (
+              <div key={i} className="flex items-center gap-2.5">
+                <span className="h-2 w-2 rounded-full bg-brand/60" />
+                <Bar w={w} />
+                <span className="ml-auto h-2 w-10 rounded-full bg-paper" />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function ProjectPreview({ p }: { p: ProjectItem }) {
-  if (p.imageUrl) {
-    return <img src={p.imageUrl} alt={p.title} className="h-full w-full object-cover" />
+  const [imgFailed, setImgFailed] = useState(false)
+
+  useEffect(() => {
+    setImgFailed(false)
+  }, [p.imageUrl])
+
+  if (p.imageUrl && !imgFailed) {
+    return (
+      <img
+        src={p.imageUrl}
+        alt={p.title}
+        onError={() => setImgFailed(true)}
+        className="h-full w-full object-cover"
+      />
+    )
   }
+
   const key = (p.previewType || p.id || '').toLowerCase()
-  if (key === 'truemargin' || p.title.toLowerCase().includes('truemargin')) {
+  if (key.includes('truemargin') || p.title.toLowerCase().includes('truemargin')) {
     return <TrueMarginPreview />
   }
-  if (key === 'agency' || p.title.toLowerCase().includes('agency')) {
+  if (key.includes('tech-dots') || key.includes('agency') || p.title.toLowerCase().includes('tech dots')) {
     return <AgencyPreview />
+  }
+  if (key.includes('pharma') || p.title.toLowerCase().includes('pharma')) {
+    return <PharmaKhataPreview />
   }
   return <GenericProjectPreview url={p.liveUrl} title={p.title} />
 }
 
-const DEFAULT_WORK_FILTERS = ['All', 'SaaS', 'Web', 'Automation'] as const
+const DEFAULT_WORK_FILTERS = ['All', 'SaaS', 'Web'] as const
 
-function ProjectCard({ p, onPlay }: { p: ProjectItem; onPlay: (p: ProjectItem) => void }) {
+function ProjectCard({ p, onOpenCaseStudy }: { p: ProjectItem; onOpenCaseStudy: (p: ProjectItem) => void }) {
+  const statusLabel = p.status || p.badge
+  const tagline = p.tagline || p.impact || p.problem
+
   return (
     <motion.article
       layout
@@ -510,71 +567,80 @@ function ProjectCard({ p, onPlay }: { p: ProjectItem; onPlay: (p: ProjectItem) =
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.98 }}
       transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-      className="flex flex-col rounded-3xl border border-line bg-white p-6 md:p-7"
+      onClick={() => {
+        trackAnalyticsEvent('project_click', `Case Study: ${p.title}`)
+        onOpenCaseStudy(p)
+      }}
+      className="group flex cursor-pointer flex-col rounded-3xl border border-line bg-white p-5 transition-colors hover:border-ink/20 md:p-6"
     >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h3 className="text-[22px] leading-tight md:text-2xl">{p.title}</h3>
-        <span
-          className={`rounded-full px-2.5 py-1 font-mono text-[10.5px] tracking-[0.06em] ${
-            p.badgeTone === 'brand' ? 'bg-brand-tint text-brand-deep' : 'border border-line bg-paper text-body'
-          }`}
-        >
-          {p.badge}
-        </span>
-      </div>
-      <p className="mt-2 font-mono text-xs text-muted">{p.role}</p>
-
-      <div className="mt-5 space-y-3 text-[15px] text-body">
-        <p>
-          <B>Problem:</B> {p.problem}
-        </p>
-        <p>
-          <B>Solution:</B> {renderWithHighlight(p.solution, p.solutionHighlight)}
-        </p>
-        <p>
-          <B>Impact:</B> {p.impact}
-        </p>
-      </div>
-
-      <button
-        type="button"
-        onClick={() => {
-          trackAnalyticsEvent('project_click', `Project Loom: ${p.title}`)
-          onPlay(p)
-        }}
-        aria-label={`${p.videoLabel}: ${p.title}`}
-        className="group relative mt-6 aspect-[16/10] w-full overflow-hidden rounded-2xl border border-line bg-paper text-left"
-      >
-        <div className="absolute inset-0 transition-transform duration-500 group-hover:scale-[1.02]">
+      <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-line bg-paper">
+        <div className="absolute inset-0 transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.03]">
           <ProjectPreview p={p} />
         </div>
-        <div className="absolute inset-0 bg-ink/0 transition-colors duration-300 group-hover:bg-ink/[0.04]" />
-        <span className="absolute top-1/2 left-1/2 inline-flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-full bg-ink/85 py-2.5 pr-4 pl-3 text-[13px] font-medium whitespace-nowrap text-white shadow-lg backdrop-blur-sm transition-transform duration-300 group-hover:scale-105">
-          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white text-ink">
-            <Play size={11} fill="currentColor" className="ml-0.5" />
-          </span>
-          {p.videoLabel}
-        </span>
-      </button>
+      </div>
 
-      <div className="mt-6 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap gap-1.5">
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
+        <span className="rounded-full border border-line bg-paper px-2.5 py-1 font-mono text-[10.5px] tracking-[0.04em] text-body">
+          {p.category}
+        </span>
+        <span
+          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 font-mono text-[10.5px] tracking-[0.04em] ${
+            p.badgeTone === 'brand'
+              ? 'border border-brand/20 bg-brand-tint text-brand-deep'
+              : 'border border-line bg-paper text-muted'
+          }`}
+        >
+          {p.badgeTone === 'brand' && <span className="h-1.5 w-1.5 rounded-full bg-brand" />}
+          {statusLabel}
+        </span>
+      </div>
+
+      <h3 className="mt-3.5 text-[19px] leading-snug tracking-[-0.02em] text-ink transition-colors group-hover:text-brand md:text-[20px]">
+        {p.title}
+      </h3>
+      {tagline && <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-body">{tagline}</p>}
+
+      {p.chips.length > 0 && (
+        <div className="mt-4 flex flex-wrap gap-1.5">
           {p.chips.map((c) => (
             <Chip key={c}>{c}</Chip>
           ))}
         </div>
-        {p.liveUrl && (
-          <a
-            href={p.liveUrl}
-            target="_blank"
-            rel="noreferrer"
-            onClick={() => trackAnalyticsEvent('project_click', `Project Live: ${p.title}`)}
-            className="group inline-flex items-center gap-1 text-sm font-medium text-ink transition-colors hover:text-brand"
+      )}
+
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-3 pt-5">
+        <div className="flex w-full items-center justify-between gap-3 border-t border-line pt-4">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              trackAnalyticsEvent('project_click', `Case Study: ${p.title}`)
+              onOpenCaseStudy(p)
+            }}
+            className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-brand"
           >
-            {p.liveLabel}
-            <ArrowUpRight size={15} className="transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-          </a>
-        )}
+            View Case Study
+          </button>
+
+          {p.liveUrl && (
+            <a
+              href={p.liveUrl}
+              target="_blank"
+              rel="noreferrer"
+              onClick={(e) => {
+                e.stopPropagation()
+                trackAnalyticsEvent('project_click', `Project Live: ${p.title}`)
+              }}
+              className="group/link inline-flex items-center gap-1 text-xs font-medium text-ink transition-colors hover:text-brand"
+            >
+              Live Site
+              <ArrowUpRight
+                size={14}
+                className="transition-transform group-hover/link:translate-x-0.5 group-hover/link:-translate-y-0.5"
+              />
+            </a>
+          )}
+        </div>
       </div>
     </motion.article>
   )
@@ -584,7 +650,21 @@ function toLoomEmbed(url: string) {
   return url.replace('/share/', '/embed/')
 }
 
-function VideoModal({
+function renderFeatureItem(feature: string): ReactNode {
+  const colonIdx = feature.indexOf(':')
+  if (colonIdx > 0 && colonIdx < 60) {
+    const heading = feature.slice(0, colonIdx).trim()
+    const desc = feature.slice(colonIdx + 1).trim()
+    return (
+      <>
+        <strong className="font-semibold text-ink">{heading}:</strong> {desc}
+      </>
+    )
+  }
+  return feature
+}
+
+function CaseStudyModal({
   project,
   bookingUrl,
   bookingCtaText,
@@ -611,73 +691,170 @@ function VideoModal({
     <AnimatePresence>
       {project && (
         <motion.div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/60 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-ink/60 p-0 backdrop-blur-sm sm:items-center sm:p-4"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={onClose}
           role="dialog"
           aria-modal="true"
-          aria-label={`${project.title} walkthrough`}
+          aria-label={`${project.title} case study`}
         >
           <motion.div
-            initial={{ opacity: 0, y: 20, scale: 0.98 }}
+            initial={{ opacity: 0, y: 24, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 12, scale: 0.98 }}
-            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+            exit={{ opacity: 0, y: 16, scale: 0.98 }}
+            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[920px] overflow-hidden rounded-3xl border border-line bg-white"
+            className="flex max-h-[92dvh] w-full max-w-[780px] flex-col overflow-hidden rounded-t-3xl border border-line bg-white shadow-2xl sm:max-h-[88vh] sm:rounded-3xl"
           >
-            <div className="flex items-center justify-between gap-4 border-b border-line px-5 py-4">
-              <div>
-                <p className="font-display text-base font-bold tracking-[-0.02em] text-ink">{project.title}</p>
-                <p className="font-mono text-[11px] text-muted">{project.videoLabel}</p>
+            <div className="flex shrink-0 items-center justify-between gap-4 border-b border-line bg-white px-5 py-4 sm:px-7">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-full border border-line bg-paper px-2.5 py-1 font-mono text-[10.5px] tracking-[0.04em] text-body">
+                  {project.category}
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 font-mono text-[10.5px] tracking-[0.04em] ${
+                    project.badgeTone === 'brand'
+                      ? 'border border-brand/20 bg-brand-tint text-brand-deep'
+                      : 'border border-line bg-paper text-muted'
+                  }`}
+                >
+                  {project.badgeTone === 'brand' && <span className="h-1.5 w-1.5 rounded-full bg-brand" />}
+                  {project.status || project.badge}
+                </span>
               </div>
               <button
                 type="button"
                 onClick={onClose}
-                aria-label="Close video"
-                className="flex h-10 w-10 items-center justify-center rounded-full border border-line text-ink transition-colors hover:bg-paper"
+                aria-label="Close case study"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-line text-ink transition-colors hover:bg-paper"
               >
                 <X size={18} />
               </button>
             </div>
-            <div className="relative aspect-video bg-paper">
-              {project.loomUrl ? (
-                <iframe
-                  src={toLoomEmbed(project.loomUrl)}
-                  title={`${project.title} walkthrough`}
-                  className="absolute inset-0 h-full w-full"
-                  allow="autoplay; fullscreen"
-                  allowFullScreen
-                />
-              ) : (
-                <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
-                  <span className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-ink ring-1 ring-line">
-                    <Play size={18} fill="currentColor" className="ml-0.5" />
-                  </span>
-                  <p className="font-display text-lg font-bold tracking-[-0.02em] text-ink">Walkthrough video coming soon</p>
-                  <p className="max-w-[360px] text-sm text-muted">
-                    Want a live demo instead? Book a quick call and I'll walk you through it.
+
+            <div className="flex-1 space-y-6 overflow-y-auto overscroll-contain p-5 sm:p-7">
+              <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-line bg-paper">
+                <ProjectPreview p={project} />
+              </div>
+
+              <div>
+                <h3 className="font-display text-2xl leading-tight tracking-[-0.03em] text-ink md:text-[26px]">
+                  {project.title}
+                </h3>
+                {(project.tagline || project.impact) && (
+                  <p className="mt-2.5 text-[15px] leading-relaxed text-body md:text-base">
+                    {project.tagline || project.impact}
                   </p>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                {project.problem && (
+                  <div className="rounded-2xl border border-line bg-paper p-5">
+                    <p className="font-mono text-[11px] tracking-[0.08em] text-muted uppercase">The Problem</p>
+                    <p className="mt-2.5 text-sm leading-relaxed text-body">{project.problem}</p>
+                  </div>
+                )}
+
+                {(project.whatIBuilt || project.solution) && (
+                  <div className="rounded-2xl border border-line bg-paper p-5">
+                    <p className="font-mono text-[11px] tracking-[0.08em] text-brand uppercase">What I Built</p>
+                    <p className="mt-2.5 text-sm leading-relaxed text-body">
+                      {renderWithHighlight(project.whatIBuilt || project.solution, project.solutionHighlight)}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {project.features.length > 0 && (
+                <div>
+                  <p className="font-mono text-[11px] tracking-[0.08em] text-muted uppercase">Key Features</p>
+                  <ul className="mt-3 space-y-2.5">
+                    {project.features.map((feat, idx) => (
+                      <li
+                        key={idx}
+                        className="flex items-start gap-3 rounded-2xl border border-line bg-paper/60 px-4 py-3 text-sm leading-relaxed text-body"
+                      >
+                        <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />
+                        <span>{renderFeatureItem(feat)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {project.loomUrl && (
+                <div>
+                  <p className="mb-2.5 font-mono text-[11px] tracking-[0.08em] text-muted uppercase">Walkthrough</p>
+                  <div className="relative aspect-video overflow-hidden rounded-2xl border border-line bg-paper">
+                    <iframe
+                      src={toLoomEmbed(project.loomUrl)}
+                      title={`${project.title} walkthrough`}
+                      className="absolute inset-0 h-full w-full"
+                      allow="autoplay; fullscreen"
+                      allowFullScreen
+                    />
+                  </div>
+                </div>
+              )}
+
+              {project.chips.length > 0 && (
+                <div>
+                  <p className="font-mono text-[11px] tracking-[0.08em] text-muted uppercase">Tech Stack</p>
+                  <div className="mt-2.5 flex flex-wrap gap-2">
+                    {project.chips.map((c) => (
+                      <Chip key={c}>{c}</Chip>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line bg-paper/70 px-5 py-4 sm:px-7">
+              <div className="flex flex-wrap items-center gap-3">
+                {project.liveUrl ? (
+                  <a
+                    href={project.liveUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    onClick={() => trackAnalyticsEvent('project_click', `Project Live: ${project.title}`)}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-ink px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand"
+                  >
+                    Live Site
+                    <ArrowUpRight size={15} />
+                  </a>
+                ) : (
                   <a
                     href={bookingUrl}
                     target="_blank"
                     rel="noreferrer"
                     onClick={() => trackAnalyticsEvent('cta_click', `Modal CTA: ${project.title}`)}
-                    className="mt-2 inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand"
+                    className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand"
                   >
                     <Calendar size={15} />
                     {bookingCtaText}
                   </a>
-                </div>
-              )}
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-full border border-line bg-white px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-paper"
+              >
+                Close
+              </button>
             </div>
           </motion.div>
         </motion.div>
       )}
     </AnimatePresence>
   )
+}
+
+function matchesProjectFilter(project: ProjectItem, filter: string): boolean {
+  return project.filterTag === filter || project.tags.includes(filter)
 }
 
 function Work({
@@ -693,15 +870,15 @@ function Work({
 }) {
   const allLabel = workMeta.allFilterLabel || 'All'
   const [filter, setFilter] = useState<string>(allLabel)
-  const [playing, setPlaying] = useState<ProjectItem | null>(null)
+  const [selectedProject, setSelectedProject] = useState<ProjectItem | null>(null)
 
   const baseTabs = workMeta.filterTabs.length > 0 ? workMeta.filterTabs : [...DEFAULT_WORK_FILTERS.slice(1)]
-  const extraTags = Array.from(new Set(projects.flatMap((p) => p.tags))).filter(
-    (tag) => tag !== allLabel && !baseTabs.includes(tag),
-  )
-  const filters = Array.from(new Set([allLabel, ...baseTabs, ...extraTags]))
+  const projectTabs = Array.from(new Set(projects.flatMap((p) => [p.filterTag, ...p.tags]))).filter(Boolean)
+  const candidateTabs = Array.from(new Set([...baseTabs, ...projectTabs])).filter((t) => t !== allLabel)
+  const activeTabs = candidateTabs.filter((tab) => projects.some((p) => matchesProjectFilter(p, tab)))
+  const filters = [allLabel, ...activeTabs]
   const activeFilter = filters.includes(filter) ? filter : allLabel
-  const visible = projects.filter((p) => activeFilter === allLabel || p.tags.includes(activeFilter))
+  const visible = projects.filter((p) => activeFilter === allLabel || matchesProjectFilter(p, activeFilter))
 
   return (
     <section id="work" className="bg-paper py-24">
@@ -711,15 +888,20 @@ function Work({
           <PillTabs tabs={filters} active={activeFilter} onChange={setFilter} layoutId="work-filter" />
         </Reveal>
 
-        <motion.div layout className="mt-12 grid grid-cols-1 gap-6 md:grid-cols-2">
+        <motion.div layout className="mt-12 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
           <AnimatePresence mode="popLayout">
             {visible.map((p) => (
-              <ProjectCard key={p.id} p={p} onPlay={setPlaying} />
+              <ProjectCard key={p.id} p={p} onOpenCaseStudy={setSelectedProject} />
             ))}
           </AnimatePresence>
         </motion.div>
       </div>
-      <VideoModal project={playing} bookingUrl={bookingUrl} bookingCtaText={bookingCtaText} onClose={() => setPlaying(null)} />
+      <CaseStudyModal
+        project={selectedProject}
+        bookingUrl={bookingUrl}
+        bookingCtaText={bookingCtaText}
+        onClose={() => setSelectedProject(null)}
+      />
     </section>
   )
 }
