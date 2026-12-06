@@ -264,6 +264,14 @@ export const DEFAULT_SEO_SETTINGS: SeoSettingsContent = {
   ogImageUrl: 'https://sabbirhossan.pages.dev/og-image.png',
 }
 
+export const DEFAULT_BOOKING_URL = 'https://cal.com/sabbir-hossan-bllqn7/discovery'
+
+function isPlaceholderBookingUrl(url?: string): boolean {
+  if (!url) return true
+  const trimmed = url.trim()
+  return trimmed.length === 0 || /cal\.com\/your-username\b/i.test(trimmed)
+}
+
 export const DEFAULT_HERO: HeroContent = {
   eyebrow: 'FULL-STACK WEB & AI AUTOMATION BUILDER',
   headline: 'I build custom web apps and AI automation systems that save time and protect margins.',
@@ -274,7 +282,7 @@ export const DEFAULT_HERO: HeroContent = {
   secondaryCtaText: 'See Live Work',
   secondaryCtaUrl: '#work',
   locationText: 'Based in Dhaka · Working with founders & businesses worldwide',
-  bookingUrl: 'https://cal.com/your-username/15min',
+  bookingUrl: DEFAULT_BOOKING_URL,
 }
 
 export const DEFAULT_WORK_META: WorkMetaContent = {
@@ -414,7 +422,7 @@ export const DEFAULT_FOOTER: FooterContent = {
   bookingCtaText: 'Book a 15-Min Call',
   whatsappCtaText: 'Message on WhatsApp',
   copyEmailText: 'Copy Email',
-  bookingUrl: 'https://cal.com/your-username/15min',
+  bookingUrl: DEFAULT_BOOKING_URL,
   whatsappUrl: 'https://wa.me/your-number',
   email: 'hello@your-domain.com',
   githubUrl: 'https://github.com/your-username',
@@ -577,11 +585,14 @@ function normalizeHero(raw: unknown): HeroContent {
       ['locationText', 'location_text', 'location', 'tagline', 'meta'],
       DEFAULT_HERO.locationText,
     ),
-    bookingUrl: pickOptionalString(
-      data,
-      ['bookingUrl', 'booking_url', 'primaryCtaUrl', 'primary_cta_url', 'ctaUrl', 'cta_url'],
-      '',
-    ),
+    bookingUrl: (() => {
+      const rawUrl = pickOptionalString(
+        data,
+        ['bookingUrl', 'booking_url', 'primaryCtaUrl', 'primary_cta_url', 'ctaUrl', 'cta_url'],
+        '',
+      )
+      return isPlaceholderBookingUrl(rawUrl) ? '' : rawUrl
+    })(),
   }
 }
 
@@ -924,7 +935,10 @@ function normalizeFooter(raw: unknown): FooterContent {
     ),
     whatsappCtaText: pickString(data, ['whatsappCtaText', 'whatsapp_cta_text'], DEFAULT_FOOTER.whatsappCtaText),
     copyEmailText: pickString(data, ['copyEmailText', 'copy_email_text'], DEFAULT_FOOTER.copyEmailText),
-    bookingUrl: pickString(data, ['bookingUrl', 'booking_url', 'calUrl', 'cal_url'], DEFAULT_FOOTER.bookingUrl),
+    bookingUrl: (() => {
+      const rawUrl = pickString(data, ['bookingUrl', 'booking_url', 'calUrl', 'cal_url'], DEFAULT_FOOTER.bookingUrl)
+      return isPlaceholderBookingUrl(rawUrl) ? DEFAULT_BOOKING_URL : rawUrl
+    })(),
     whatsappUrl,
     email,
     githubUrl,
@@ -1117,15 +1131,14 @@ export async function fetchPortfolioData(): Promise<PortfolioData> {
       }
     }
 
-    const resolvedBookingUrl =
-      footer.bookingUrl !== DEFAULT_FOOTER.bookingUrl
-        ? footer.bookingUrl
-        : hero.bookingUrl || footer.bookingUrl || DEFAULT_FOOTER.bookingUrl
+    const rawFooterBooking = isPlaceholderBookingUrl(footer.bookingUrl) ? '' : footer.bookingUrl
+    const rawHeroBooking = isPlaceholderBookingUrl(hero.bookingUrl) ? '' : hero.bookingUrl
+    const resolvedBookingUrl = rawFooterBooking || rawHeroBooking || DEFAULT_BOOKING_URL
     const resolvedHeadshotUrl = about.headshotUrl || footer.headshotUrl || ''
 
     hero = {
       ...hero,
-      bookingUrl: hero.bookingUrl || resolvedBookingUrl,
+      bookingUrl: rawHeroBooking || resolvedBookingUrl,
     }
     about = {
       ...about,
@@ -1684,4 +1697,45 @@ export async function fetchAnalyticsSummary(days = 30): Promise<AnalyticsSummary
     projectClicks,
     topItems,
   }
+}
+
+/* -------------------------- admin bookings -------------------------- */
+
+export type AdminBookingStatus = 'Accepted' | 'Pending' | 'Cancelled'
+
+export type AdminBookingItem = {
+  id: string
+  uid: string
+  title: string
+  clientName: string
+  clientEmail: string
+  startTime: string
+  endTime: string
+  status: AdminBookingStatus
+  rawStatus: string
+  joinUrl: string
+}
+
+export async function fetchAdminBookings(accessToken: string): Promise<AdminBookingItem[]> {
+  if (!accessToken) {
+    throw new Error('Admin session expired. Please log in again.')
+  }
+
+  const res = await fetch('/api/admin/bookings', {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      Accept: 'application/json',
+    },
+  })
+
+  const payload = (await res.json().catch(() => null)) as
+    | { bookings?: AdminBookingItem[]; error?: string }
+    | null
+
+  if (!res.ok) {
+    throw new Error(payload?.error || `Failed to load bookings (HTTP ${res.status}).`)
+  }
+
+  return Array.isArray(payload?.bookings) ? payload.bookings : []
 }

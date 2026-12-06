@@ -7,6 +7,7 @@ import {
   ArrowUp,
   ArrowUpRight,
   BarChart3,
+  Calendar,
   Check,
   Database,
   Download,
@@ -26,6 +27,7 @@ import {
   Trash2,
   Upload,
   User,
+  Video,
   X,
 } from 'lucide-react'
 import {
@@ -35,6 +37,7 @@ import {
   deletePortfolioAssetByUrl,
   deleteProjectRow,
   deletePublicReviewRow,
+  fetchAdminBookings,
   fetchAdminPortfolioState,
   fetchAnalyticsSummary,
   fetchLeadsForAdmin,
@@ -50,6 +53,7 @@ import {
   uploadPortfolioAsset,
   upsertSiteContentSection,
   type AboutContent,
+  type AdminBookingItem,
   type AnalyticsSummary,
   type CustomSection,
   type CustomSectionLayout,
@@ -78,6 +82,7 @@ type AdminTab =
   | 'Services & Stack'
   | 'Reviews'
   | 'Leads Inbox'
+  | 'Bookings'
   | 'SEO & Settings'
   | 'Footer & Contact'
 
@@ -87,6 +92,7 @@ const ADMIN_TABS: readonly AdminTab[] = [
   'Services & Stack',
   'Reviews',
   'Leads Inbox',
+  'Bookings',
   'SEO & Settings',
   'Footer & Contact',
 ]
@@ -284,6 +290,20 @@ function projectToDraft(project: ProjectItem): ProjectDraft {
   }
 }
 
+function formatDhakaDateTime(iso: string): string {
+  if (!iso) return '—'
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Dhaka',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(date)
+}
+
 function AdminMonogram() {
   return (
     <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-ink font-display text-[17px] font-extrabold tracking-[-0.04em] text-white">
@@ -407,6 +427,11 @@ export default function AdminPage() {
   const [publicReviewRows, setPublicReviewRows] = useState<ReviewItem[]>([])
   const [leadsTableExists, setLeadsTableExists] = useState(false)
   const [leads, setLeads] = useState<LeadItem[]>([])
+  const [bookings, setBookings] = useState<AdminBookingItem[]>([])
+  const [bookingsLoading, setBookingsLoading] = useState(false)
+  const [bookingsError, setBookingsError] = useState('')
+  const [bookingsLoadedOnce, setBookingsLoadedOnce] = useState(false)
+  const [bookingFilter, setBookingFilter] = useState<'upcoming' | 'past'>('upcoming')
   const [analytics, setAnalytics] = useState<AnalyticsSummary>({
     tableExists: false,
     totalViews: 0,
@@ -532,6 +557,27 @@ export default function AdminPage() {
       loadAdminData()
     }
   }, [session, loadAdminData])
+
+  const loadBookings = useCallback(async () => {
+    if (!session?.access_token) return
+    setBookingsLoading(true)
+    setBookingsError('')
+    try {
+      const items = await fetchAdminBookings(session.access_token)
+      setBookings(items)
+    } catch (err) {
+      setBookingsError(err instanceof Error ? err.message : 'Failed to load Cal.com bookings.')
+    } finally {
+      setBookingsLoading(false)
+      setBookingsLoadedOnce(true)
+    }
+  }, [session?.access_token])
+
+  useEffect(() => {
+    if (activeTab === 'Bookings' && session && !bookingsLoadedOnce && !bookingsLoading) {
+      loadBookings()
+    }
+  }, [activeTab, session, bookingsLoadedOnce, bookingsLoading, loadBookings])
 
   const handleLogin = async (e: FormEvent) => {
     e.preventDefault()
@@ -3605,6 +3651,185 @@ export default function AdminPage() {
                 </div>
               )}
             </section>
+          </div>
+        )}
+
+        {/* Tab: Bookings */}
+        {activeTab === 'Bookings' && (
+          <div className="mt-8 space-y-6">
+            {(() => {
+              const nowMs = Date.now()
+              const upcomingBookings = bookings
+                .filter((b) => {
+                  const ts = new Date(b.startTime).getTime()
+                  return !Number.isNaN(ts) && ts >= nowMs
+                })
+                .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime())
+              const pastBookings = bookings
+                .filter((b) => {
+                  const ts = new Date(b.startTime).getTime()
+                  return Number.isNaN(ts) || ts < nowMs
+                })
+                .sort((a, b) => new Date(b.startTime).getTime() - new Date(a.startTime).getTime())
+              const visibleBookings = bookingFilter === 'upcoming' ? upcomingBookings : pastBookings
+
+              return (
+                <section className="rounded-3xl border border-line bg-white p-6 md:p-8">
+                  <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line pb-5">
+                    <div>
+                      <p className="font-mono text-xs tracking-[0.1em] text-brand uppercase">Cal.com Schedule</p>
+                      <h2 className="mt-1 text-2xl">Bookings ({visibleBookings.length})</h2>
+                      <p className="mt-1 text-sm text-body">
+                        Scheduled calls displayed in Asia/Dhaka timezone.
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <div className="inline-flex rounded-full border border-line bg-paper p-1">
+                        <button
+                          type="button"
+                          onClick={() => setBookingFilter('upcoming')}
+                          className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                            bookingFilter === 'upcoming' ? 'bg-ink text-white' : 'text-body hover:text-ink'
+                          }`}
+                        >
+                          Upcoming ({upcomingBookings.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setBookingFilter('past')}
+                          className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                            bookingFilter === 'past' ? 'bg-ink text-white' : 'text-body hover:text-ink'
+                          }`}
+                        >
+                          Past ({pastBookings.length})
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={loadBookings}
+                        disabled={bookingsLoading}
+                        className={secondaryBtnClass}
+                      >
+                        <RefreshCw size={14} className={bookingsLoading ? 'animate-spin' : ''} />
+                        Refresh
+                      </button>
+                    </div>
+                  </div>
+
+                  {bookingsLoading && !bookingsLoadedOnce ? (
+                    <div className="mt-6 flex flex-col items-center justify-center gap-3 rounded-2xl border border-line bg-paper p-12 text-center">
+                      <Loader2 size={22} className="animate-spin text-brand" />
+                      <p className="text-sm text-body">Loading scheduled calls from Cal.com...</p>
+                    </div>
+                  ) : bookingsError ? (
+                    <div className="mt-6 flex flex-col items-start justify-between gap-4 rounded-2xl border border-red-200 bg-red-50/70 p-5 sm:flex-row sm:items-center">
+                      <div className="flex items-start gap-3">
+                        <AlertCircle size={18} className="mt-0.5 shrink-0 text-red-600" />
+                        <div>
+                          <p className="text-sm font-medium text-red-900">Unable to load bookings</p>
+                          <p className="mt-0.5 text-xs text-red-700">{bookingsError}</p>
+                        </div>
+                      </div>
+                      <button type="button" onClick={loadBookings} disabled={bookingsLoading} className={secondaryBtnClass}>
+                        <RefreshCw size={14} className={bookingsLoading ? 'animate-spin' : ''} />
+                        Retry
+                      </button>
+                    </div>
+                  ) : visibleBookings.length === 0 ? (
+                    <div className="mt-6 rounded-2xl border border-dashed border-line bg-paper p-10 text-center">
+                      <Calendar size={22} className="mx-auto text-muted" />
+                      <p className="mt-3 font-display text-lg text-ink">
+                        {bookingFilter === 'upcoming' ? 'No upcoming bookings' : 'No past bookings'}
+                      </p>
+                      <p className="mt-1 text-sm text-muted">
+                        {bookingFilter === 'upcoming'
+                          ? 'New discovery calls booked through Cal.com will appear here.'
+                          : 'Completed or previous Cal.com sessions will show up here.'}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="mt-6 overflow-x-auto rounded-2xl border border-line">
+                      <table className="w-full min-w-[680px] border-collapse text-left">
+                        <thead>
+                          <tr className="border-b border-line bg-paper font-mono text-[11px] tracking-[0.06em] text-muted uppercase">
+                            <th className="px-4 py-3 font-medium">Client Name</th>
+                            <th className="px-4 py-3 font-medium">Email</th>
+                            <th className="px-4 py-3 font-medium">Date &amp; Time (Asia/Dhaka)</th>
+                            <th className="px-4 py-3 font-medium">Status</th>
+                            <th className="px-4 py-3 text-right font-medium">Meeting</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-line bg-white text-sm">
+                          {visibleBookings.map((booking) => {
+                            const statusStyles =
+                              booking.status === 'Accepted'
+                                ? 'border-brand/20 bg-brand-tint text-brand-deep'
+                                : booking.status === 'Pending'
+                                  ? 'border-amber-200 bg-amber-50 text-amber-800'
+                                  : 'border-red-200 bg-red-50 text-red-700'
+
+                            return (
+                              <tr key={booking.id} className="transition-colors hover:bg-paper/60">
+                                <td className="px-4 py-3.5 align-middle">
+                                  <p className="font-medium text-ink">{booking.clientName}</p>
+                                  {booking.title && <p className="mt-0.5 text-xs text-muted">{booking.title}</p>}
+                                </td>
+                                <td className="px-4 py-3.5 align-middle">
+                                  {booking.clientEmail ? (
+                                    <a
+                                      href={`mailto:${booking.clientEmail}`}
+                                      className="font-mono text-xs text-body transition-colors hover:text-brand"
+                                    >
+                                      {booking.clientEmail}
+                                    </a>
+                                  ) : (
+                                    <span className="font-mono text-xs text-muted">—</span>
+                                  )}
+                                </td>
+                                <td className="px-4 py-3.5 align-middle whitespace-nowrap">
+                                  <p className="text-sm text-ink">{formatDhakaDateTime(booking.startTime)}</p>
+                                  <p className="font-mono text-[10.5px] text-muted">Asia/Dhaka (BST)</p>
+                                </td>
+                                <td className="px-4 py-3.5 align-middle">
+                                  <span
+                                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] ${statusStyles}`}
+                                  >
+                                    {booking.status === 'Accepted' && (
+                                      <span className="h-1.5 w-1.5 rounded-full bg-brand" />
+                                    )}
+                                    {booking.status}
+                                  </span>
+                                </td>
+                                <td className="px-4 py-3.5 text-right align-middle">
+                                  {booking.joinUrl && booking.status !== 'Cancelled' ? (
+                                    <a
+                                      href={booking.joinUrl}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="inline-flex items-center gap-1.5 rounded-full bg-ink px-3.5 py-1.5 text-xs font-medium whitespace-nowrap text-white transition-colors hover:bg-brand"
+                                    >
+                                      <Video size={13} />
+                                      Join Meet
+                                      <ArrowUpRight size={13} />
+                                    </a>
+                                  ) : (
+                                    <span className="font-mono text-xs text-muted">
+                                      {booking.status === 'Cancelled' ? 'Cancelled' : 'No link'}
+                                    </span>
+                                  )}
+                                </td>
+                              </tr>
+                            )
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </section>
+              )
+            })()}
           </div>
         )}
 
