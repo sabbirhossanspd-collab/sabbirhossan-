@@ -1100,6 +1100,16 @@ function normalizeProjectRow(row: UnknownRecord, idx: number): ProjectItem | nul
   }
 }
 
+function findProjectTemplateByTitle(title: string): ProjectItem | undefined {
+  const lower = title.trim().toLowerCase()
+  return DEFAULT_PROJECTS.find((tpl) => {
+    const tplLower = tpl.title.toLowerCase()
+    if (tplLower === lower) return true
+    const prefix = tplLower.split('—')[0]?.trim()
+    return Boolean(prefix && lower.includes(prefix))
+  })
+}
+
 export async function fetchPortfolioData(): Promise<PortfolioData> {
   if (!supabase) {
     return DEFAULT_PORTFOLIO_DATA
@@ -1214,15 +1224,31 @@ export async function fetchPortfolioData(): Promise<PortfolioData> {
 
     projects = projects.map((project) => {
       const override = workMeta.projectOverrides[project.id] ?? workMeta.projectOverrides[project.title]
+      const template = findProjectTemplateByTitle(project.title)
       const status = override?.status || project.status || project.badge
       const filterTag = override?.filterTag || project.filterTag
-      const category = override?.categoryLabel || project.category
+      const roleDisplayCategory = project.role.includes('/') ? project.role : ''
+      const category = override?.categoryLabel || roleDisplayCategory || template?.category || project.category
       const tagline = override?.tagline || project.tagline
       const whatIBuilt = override?.whatIBuilt || project.whatIBuilt
-      const features = override?.features && override.features.length > 0 ? override.features : project.features
+      const features =
+        override?.features && override.features.length > 0
+          ? override.features
+          : project.features.length > 0
+            ? project.features
+            : (template?.features ?? [])
       const architecture =
-        override?.architecture && override.architecture.length > 0 ? override.architecture : project.architecture
-      const keyImpact = override?.keyImpact && override.keyImpact.length > 0 ? override.keyImpact : project.keyImpact
+        override?.architecture && override.architecture.length > 0
+          ? override.architecture
+          : project.architecture.length > 0
+            ? project.architecture
+            : (template?.architecture ?? [])
+      const keyImpact =
+        override?.keyImpact && override.keyImpact.length > 0
+          ? override.keyImpact
+          : project.keyImpact.length > 0
+            ? project.keyImpact
+            : (template?.keyImpact ?? [])
       return {
         ...project,
         status,
@@ -1236,7 +1262,8 @@ export async function fetchPortfolioData(): Promise<PortfolioData> {
         features,
         architecture,
         keyImpact,
-        demoUrl: override?.demoUrl || project.demoUrl,
+        demoUrl: override?.demoUrl || project.demoUrl || template?.demoUrl,
+        previewType: project.previewType || template?.previewType,
         videoLabel: override?.videoLabel || (project.videoLabel !== 'View Case Study' ? project.videoLabel : workMeta.defaultVideoLabel),
         liveLabel: override?.liveLabel || project.liveLabel || workMeta.defaultLiveLabel,
         badgeTone: override?.badgeTone || project.badgeTone,

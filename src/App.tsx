@@ -643,16 +643,26 @@ function ProjectPreview({ p }: { p: ProjectItem }) {
   }
 
   const key = (p.previewType || p.id || '').toLowerCase()
+  const titleLower = p.title.toLowerCase()
   if (WORKFLOW_PREVIEWS[key]) {
     return <WorkflowDiagramPreview spec={WORKFLOW_PREVIEWS[key]} />
   }
-  if (key.includes('truemargin') || p.title.toLowerCase().includes('truemargin')) {
+  if (titleLower.includes('ai shopkeeper') || titleLower.includes('messenger vision')) {
+    return <WorkflowDiagramPreview spec={WORKFLOW_PREVIEWS['ai-shopkeeper']} />
+  }
+  if (titleLower.includes('rag support') || titleLower.includes('lead qualification agent')) {
+    return <WorkflowDiagramPreview spec={WORKFLOW_PREVIEWS['ai-rag-support']} />
+  }
+  if (titleLower.includes('invoice') || titleLower.includes('expense reconciliation')) {
+    return <WorkflowDiagramPreview spec={WORKFLOW_PREVIEWS['ai-invoice-reconciliation']} />
+  }
+  if (key.includes('truemargin') || titleLower.includes('truemargin')) {
     return <TrueMarginPreview />
   }
-  if (key.includes('tech-dots') || key.includes('agency') || p.title.toLowerCase().includes('tech dots')) {
+  if (key.includes('tech-dots') || key.includes('agency') || titleLower.includes('tech dots')) {
     return <AgencyPreview />
   }
-  if (key.includes('pharma') || p.title.toLowerCase().includes('pharma')) {
+  if (key.includes('pharma') || titleLower.includes('pharma')) {
     return <PharmaKhataPreview />
   }
   return <GenericProjectPreview url={p.liveUrl} title={p.title} />
