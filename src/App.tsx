@@ -1660,6 +1660,7 @@ function About({ about }: { about: AboutContent }) {
   const eyebrow = isBn ? BN_COPY.about.eyebrow : about.eyebrow
   const title = isBn ? BN_COPY.about.title : about.title
   const paragraphs = isBn ? BN_COPY.about.paragraphs : about.paragraphs
+  const bioHighlight = isBn ? BN_COPY.about.bioHighlight : about.bioHighlight
   const caption = isBn ? BN_COPY.about.caption : about.caption
 
   return (
@@ -1672,24 +1673,11 @@ function About({ about }: { about: AboutContent }) {
               <h2 className={`mt-4 text-[28px] md:text-[32px] ${isBn ? 'leading-[1.35]' : 'leading-[1.15]'}`}>
                 {title}
               </h2>
-              <div className="mt-6 space-y-5 text-base text-body">
+              <div className={`mt-6 text-base text-body ${isBn ? 'space-y-4 leading-relaxed' : 'space-y-5'}`}>
                 {paragraphs.map((paragraph, idx) => (
-                  <p key={idx}>{isBn ? paragraph : renderWithHighlight(paragraph, about.bioHighlight)}</p>
+                  <p key={idx}>{renderWithHighlight(paragraph, bioHighlight)}</p>
                 ))}
               </div>
-              {isBn && (
-                <div className="mt-6 flex flex-wrap gap-2">
-                  {BN_COPY.about.highlights.map((item) => (
-                    <span
-                      key={item}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1.5 font-mono text-xs text-ink"
-                    >
-                      <span className="h-1.5 w-1.5 rounded-full bg-brand" />
-                      {item}
-                    </span>
-                  ))}
-                </div>
-              )}
             </div>
 
             <figure className="order-1 md:order-2">
