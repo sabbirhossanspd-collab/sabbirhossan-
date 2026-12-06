@@ -523,6 +523,107 @@ function PharmaKhataPreview() {
   )
 }
 
+type WorkflowNodeSpec = {
+  headerLabel: string
+  nodes: [
+    { kind: string; title: string; meta: string },
+    { kind: string; title: string; meta: string },
+    { kind: string; title: string; meta: string },
+  ]
+  footerMeta: string
+}
+
+const WORKFLOW_PREVIEWS: Record<string, WorkflowNodeSpec> = {
+  'ai-shopkeeper': {
+    headerLabel: 'WORKFLOW · N8N + META GRAPH',
+    nodes: [
+      { kind: '01 TRIGGER', title: 'Messenger', meta: 'Text + Image' },
+      { kind: '02 AI STEP', title: 'AI Vision', meta: 'SKU & Price' },
+      { kind: '03 OUTPUT', title: 'Google Sheets', meta: 'Order Row' },
+    ],
+    footerMeta: 'Reply latency < 5s · EN / BN',
+  },
+  'ai-rag-support': {
+    headerLabel: 'RAG AGENT · PGVECTOR + LLM',
+    nodes: [
+      { kind: '01 TRIGGER', title: 'User Query', meta: 'FAQ / Scope' },
+      { kind: '02 RETRIEVE', title: 'pgvector RAG', meta: 'Grounded AI' },
+      { kind: '03 OUTPUT', title: 'Cal.com + CRM', meta: 'Booked Call' },
+    ],
+    footerMeta: 'Zero hallucination · Auto-qualify',
+  },
+  'ai-invoice-reconciliation': {
+    headerLabel: 'PIPELINE · STRUCTURED PARSER',
+    nodes: [
+      { kind: '01 INPUT', title: 'PDF / CSV', meta: 'Bills & Payouts' },
+      { kind: '02 PARSER', title: 'JSON Schema', meta: 'Tax & Category' },
+      { kind: '03 LEDGER', title: 'Accounting Sync', meta: 'COGS & Ops' },
+    ],
+    footerMeta: 'Duplicate guard · Audit-ready',
+  },
+}
+
+function WorkflowDiagramPreview({ spec }: { spec: WorkflowNodeSpec }) {
+  return (
+    <div
+      className="absolute inset-0 flex flex-col justify-between bg-[#F4F3EE] p-3.5 sm:p-4"
+      style={{
+        backgroundImage: 'radial-gradient(rgba(17, 22, 20, 0.08) 1px, transparent 1px)',
+        backgroundSize: '14px 14px',
+      }}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-mono text-[9.5px] tracking-[0.08em] text-muted uppercase">{spec.headerLabel}</span>
+        <span className="inline-flex items-center gap-1 rounded-full border border-brand/20 bg-white px-2 py-0.5 font-mono text-[9px] text-brand-deep">
+          <span className="h-1.5 w-1.5 rounded-full bg-brand" />
+          active
+        </span>
+      </div>
+
+      <div className="grid grid-cols-3 items-center gap-2">
+        {spec.nodes.map((node, i) => {
+          const isMiddle = i === 1
+          return (
+            <div
+              key={node.kind}
+              className={`relative flex flex-col justify-between rounded-xl border p-2.5 shadow-[0_1px_2px_rgba(17,22,20,0.05)] ${
+                isMiddle ? 'border-ink bg-ink text-white' : 'border-line bg-white text-ink'
+              }`}
+            >
+              <span
+                className={`font-mono text-[8.5px] tracking-[0.06em] uppercase ${
+                  isMiddle ? 'text-brand' : 'text-muted'
+                }`}
+              >
+                {node.kind}
+              </span>
+              <span className="mt-1.5 truncate font-display text-[11px] leading-tight font-bold tracking-[-0.01em] sm:text-xs">
+                {node.title}
+              </span>
+              <span className={`mt-1 truncate font-mono text-[9px] ${isMiddle ? 'text-white/70' : 'text-muted'}`}>
+                {node.meta}
+              </span>
+              {i < 2 && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-1/2 -right-2.5 z-10 flex h-3 w-3 -translate-y-1/2 items-center justify-center rounded-full border border-line bg-white font-mono text-[8px] text-muted"
+                >
+                  →
+                </span>
+              )}
+            </div>
+          )
+        })}
+      </div>
+
+      <div className="flex items-center justify-between border-t border-line/80 pt-2">
+        <span className="font-mono text-[9.5px] text-muted">{spec.footerMeta}</span>
+        <span className="h-1.5 w-10 rounded-full bg-brand/30" />
+      </div>
+    </div>
+  )
+}
+
 function ProjectPreview({ p }: { p: ProjectItem }) {
   const [imgFailed, setImgFailed] = useState(false)
 
@@ -542,6 +643,9 @@ function ProjectPreview({ p }: { p: ProjectItem }) {
   }
 
   const key = (p.previewType || p.id || '').toLowerCase()
+  if (WORKFLOW_PREVIEWS[key]) {
+    return <WorkflowDiagramPreview spec={WORKFLOW_PREVIEWS[key]} />
+  }
   if (key.includes('truemargin') || p.title.toLowerCase().includes('truemargin')) {
     return <TrueMarginPreview />
   }
@@ -554,7 +658,7 @@ function ProjectPreview({ p }: { p: ProjectItem }) {
   return <GenericProjectPreview url={p.liveUrl} title={p.title} />
 }
 
-const DEFAULT_WORK_FILTERS = ['All', 'SaaS', 'Web'] as const
+const DEFAULT_WORK_FILTERS = ['All', 'SaaS', 'Web', 'AI & Automation'] as const
 
 function ProjectCard({ p, onOpenCaseStudy }: { p: ProjectItem; onOpenCaseStudy: (p: ProjectItem) => void }) {
   const statusLabel = p.status || p.badge
@@ -622,7 +726,7 @@ function ProjectCard({ p, onOpenCaseStudy }: { p: ProjectItem; onOpenCaseStudy: 
             View Case Study
           </button>
 
-          {p.liveUrl && (
+          {p.liveUrl ? (
             <a
               href={p.liveUrl}
               target="_blank"
@@ -639,7 +743,24 @@ function ProjectCard({ p, onOpenCaseStudy }: { p: ProjectItem; onOpenCaseStudy: 
                 className="transition-transform group-hover/link:translate-x-0.5 group-hover/link:-translate-y-0.5"
               />
             </a>
-          )}
+          ) : p.demoUrl ? (
+            <a
+              href={p.demoUrl}
+              onClick={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                trackAnalyticsEvent('project_click', `Project Demo: ${p.title}`)
+                onOpenCaseStudy(p)
+              }}
+              className="group/link inline-flex items-center gap-1 text-xs font-medium text-ink transition-colors hover:text-brand"
+            >
+              Watch Demo
+              <ArrowUpRight
+                size={14}
+                className="transition-transform group-hover/link:translate-x-0.5 group-hover/link:-translate-y-0.5"
+              />
+            </a>
+          ) : null}
         </div>
       </div>
     </motion.article>
@@ -760,13 +881,34 @@ function CaseStudyModal({
 
                 {(project.whatIBuilt || project.solution) && (
                   <div className="rounded-2xl border border-line bg-paper p-5">
-                    <p className="font-mono text-[11px] tracking-[0.08em] text-brand uppercase">What I Built</p>
+                    <p className="font-mono text-[11px] tracking-[0.08em] text-brand uppercase">The Solution</p>
                     <p className="mt-2.5 text-sm leading-relaxed text-body">
                       {renderWithHighlight(project.whatIBuilt || project.solution, project.solutionHighlight)}
                     </p>
                   </div>
                 )}
               </div>
+
+              {project.architecture && project.architecture.length > 0 && (
+                <div>
+                  <p className="font-mono text-[11px] tracking-[0.08em] text-muted uppercase">
+                    System Architecture (Workflow Steps)
+                  </p>
+                  <ol className="mt-3 space-y-2.5">
+                    {project.architecture.map((step, idx) => (
+                      <li
+                        key={idx}
+                        className="flex items-start gap-3.5 rounded-2xl border border-line bg-paper/70 px-4 py-3 text-sm leading-relaxed text-body"
+                      >
+                        <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ink font-mono text-[11px] font-medium text-white">
+                          {String(idx + 1).padStart(2, '0')}
+                        </span>
+                        <span>{step}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              )}
 
               {project.features.length > 0 && (
                 <div>
@@ -785,9 +927,26 @@ function CaseStudyModal({
                 </div>
               )}
 
-              {project.loomUrl && (
+              {project.keyImpact && project.keyImpact.length > 0 && (
                 <div>
-                  <p className="mb-2.5 font-mono text-[11px] tracking-[0.08em] text-muted uppercase">Walkthrough</p>
+                  <p className="font-mono text-[11px] tracking-[0.08em] text-brand uppercase">Key Impact</p>
+                  <ul className="mt-3 space-y-2">
+                    {project.keyImpact.map((impactItem, idx) => (
+                      <li
+                        key={idx}
+                        className="flex items-start gap-3 rounded-2xl border border-brand/20 bg-brand-tint/45 px-4 py-3 text-sm leading-relaxed text-ink"
+                      >
+                        <Check size={16} className="mt-0.5 shrink-0 text-brand" />
+                        <span>{impactItem}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {project.loomUrl ? (
+                <div id="demo-placeholder">
+                  <p className="mb-2.5 font-mono text-[11px] tracking-[0.08em] text-muted uppercase">Demo Walkthrough</p>
                   <div className="relative aspect-video overflow-hidden rounded-2xl border border-line bg-paper">
                     <iframe
                       src={toLoomEmbed(project.loomUrl)}
@@ -798,7 +957,29 @@ function CaseStudyModal({
                     />
                   </div>
                 </div>
-              )}
+              ) : project.demoUrl ? (
+                <div
+                  id="demo-placeholder"
+                  className="flex flex-col justify-between gap-3 rounded-2xl border border-dashed border-line bg-paper p-5 sm:flex-row sm:items-center"
+                >
+                  <div>
+                    <p className="font-mono text-[11px] tracking-[0.08em] text-muted uppercase">Live Demo</p>
+                    <p className="mt-1 text-sm text-body">
+                      Want to see this workflow running on real sample data? Book a quick walkthrough call.
+                    </p>
+                  </div>
+                  <a
+                    href={bookingUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    onClick={() => trackAnalyticsEvent('cta_click', `Modal Demo CTA: ${project.title}`)}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-line bg-white px-4 py-2 text-xs font-medium text-ink transition-colors hover:border-ink/30"
+                  >
+                    Request Live Demo
+                    <ArrowUpRight size={14} />
+                  </a>
+                </div>
+              ) : null}
 
               {project.chips.length > 0 && (
                 <div>
@@ -814,27 +995,27 @@ function CaseStudyModal({
 
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line bg-paper/70 px-5 py-4 sm:px-7">
               <div className="flex flex-wrap items-center gap-3">
-                {project.liveUrl ? (
+                <span className="hidden text-xs text-muted sm:inline">Want a similar workflow built?</span>
+                <a
+                  href={bookingUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={() => trackAnalyticsEvent('cta_click', `Modal CTA: ${project.title}`)}
+                  className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand"
+                >
+                  <Calendar size={15} />
+                  {bookingCtaText}
+                </a>
+                {project.liveUrl && (
                   <a
                     href={project.liveUrl}
                     target="_blank"
                     rel="noreferrer"
                     onClick={() => trackAnalyticsEvent('project_click', `Project Live: ${project.title}`)}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-ink px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-4 py-2.5 text-sm font-medium text-ink transition-colors hover:border-ink/30"
                   >
                     Live Site
                     <ArrowUpRight size={15} />
-                  </a>
-                ) : (
-                  <a
-                    href={bookingUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    onClick={() => trackAnalyticsEvent('cta_click', `Modal CTA: ${project.title}`)}
-                    className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand"
-                  >
-                    <Calendar size={15} />
-                    {bookingCtaText}
                   </a>
                 )}
               </div>
@@ -874,7 +1055,10 @@ function Work({
 
   const baseTabs = workMeta.filterTabs.length > 0 ? workMeta.filterTabs : [...DEFAULT_WORK_FILTERS.slice(1)]
   const projectTabs = Array.from(new Set(projects.flatMap((p) => [p.filterTag, ...p.tags]))).filter(Boolean)
-  const candidateTabs = Array.from(new Set([...baseTabs, ...projectTabs])).filter((t) => t !== allLabel)
+  const preferredOrder = ['SaaS', 'Web', 'AI & Automation']
+  const candidateTabs = Array.from(new Set([...preferredOrder, ...baseTabs, ...projectTabs])).filter(
+    (t) => t !== allLabel,
+  )
   const activeTabs = candidateTabs.filter((tab) => projects.some((p) => matchesProjectFilter(p, tab)))
   const filters = [allLabel, ...activeTabs]
   const activeFilter = filters.includes(filter) ? filter : allLabel

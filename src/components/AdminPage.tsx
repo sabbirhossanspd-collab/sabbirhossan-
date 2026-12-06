@@ -201,7 +201,7 @@ const SOCIAL_PLATFORMS = [
   { value: 'globe', label: 'Website / Other' },
 ] as const
 
-const PROJECT_CATEGORIES: readonly ProjectCategory[] = ['SaaS', 'Web', 'Automation']
+const PROJECT_CATEGORIES: readonly ProjectCategory[] = ['SaaS', 'Web', 'AI & Automation']
 
 const inputClass =
   'w-full rounded-xl border border-line bg-white px-4 py-2.5 text-sm text-ink placeholder:text-muted/60 transition-colors focus:border-brand focus:outline-none'
@@ -835,6 +835,8 @@ export default function AdminPage() {
           solution: projectDraft.solution,
           whatIBuilt: projectDraft.solution,
           features,
+          architecture: [],
+          keyImpact: [],
           solutionHighlight: projectDraft.solutionHighlight,
           impact: resolvedTagline,
           videoLabel: projectDraft.videoLabel.trim() || workMeta.defaultVideoLabel,

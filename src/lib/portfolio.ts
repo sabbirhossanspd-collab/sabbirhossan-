@@ -30,6 +30,9 @@ export type ProjectUiOverride = {
   tagline?: string
   whatIBuilt?: string
   features?: string[]
+  architecture?: string[]
+  keyImpact?: string[]
+  demoUrl?: string
 }
 
 export type WorkMetaContent = {
@@ -206,7 +209,7 @@ export type AnalyticsSummary = {
   topItems: AnalyticsBreakdownItem[]
 }
 
-export type ProjectCategory = 'SaaS' | 'Web' | 'Automation'
+export type ProjectCategory = 'SaaS' | 'Web' | 'AI & Automation'
 
 export type ProjectItem = {
   id: string
@@ -223,11 +226,14 @@ export type ProjectItem = {
   solution: string
   whatIBuilt: string
   features: string[]
+  architecture: string[]
+  keyImpact: string[]
   solutionHighlight?: string
   impact: string
   videoLabel: string
   liveLabel: string
   loomUrl: string
+  demoUrl?: string
   previewType?: string
   imageUrl?: string
   chips: string[]
@@ -291,7 +297,7 @@ export const DEFAULT_WORK_META: WorkMetaContent = {
   eyebrow: 'Case studies',
   title: 'Selected Work',
   allFilterLabel: 'All',
-  filterTabs: ['SaaS', 'Web'],
+  filterTabs: ['SaaS', 'Web', 'AI & Automation'],
   defaultVideoLabel: 'View Case Study',
   defaultLiveLabel: 'Live Site',
   hideEmptyProjectsFallback: false,
@@ -452,7 +458,7 @@ export const DEFAULT_PROJECTS: ProjectItem[] = PROJECTS.map((project, index) => 
   title: project.title,
   badge: project.status,
   status: project.status,
-  badgeTone: /live|beta|mvp/i.test(project.status) ? 'brand' : 'neutral',
+  badgeTone: /live|beta|mvp|workflow/i.test(project.status) ? 'brand' : 'neutral',
   role: project.category,
   category: project.category,
   filterTag: project.filterTag,
@@ -462,10 +468,13 @@ export const DEFAULT_PROJECTS: ProjectItem[] = PROJECTS.map((project, index) => 
   solution: project.whatIBuilt,
   whatIBuilt: project.whatIBuilt,
   features: project.features,
+  architecture: project.architecture ?? [],
+  keyImpact: project.keyImpact ?? [],
   impact: project.tagline,
   videoLabel: 'View Case Study',
   liveLabel: 'Live Site',
   loomUrl: '',
+  demoUrl: project.demoUrl,
   previewType: project.id,
   imageUrl: project.image,
   chips: project.techStack,
@@ -625,6 +634,12 @@ function normalizeWorkMeta(raw: unknown): WorkMetaContent {
       const featuresList = Array.isArray(rec.features)
         ? rec.features.map((f) => (typeof f === 'string' ? f.trim() : '')).filter(Boolean)
         : undefined
+      const architectureList = Array.isArray(rec.architecture)
+        ? rec.architecture.map((f) => (typeof f === 'string' ? f.trim() : '')).filter(Boolean)
+        : undefined
+      const keyImpactList = Array.isArray(rec.keyImpact)
+        ? rec.keyImpact.map((f) => (typeof f === 'string' ? f.trim() : '')).filter(Boolean)
+        : undefined
       projectOverrides[key] = {
         videoLabel: pickOptionalString(rec, ['videoLabel'], '') || undefined,
         liveLabel: pickOptionalString(rec, ['liveLabel'], '') || undefined,
@@ -636,6 +651,9 @@ function normalizeWorkMeta(raw: unknown): WorkMetaContent {
         tagline: pickOptionalString(rec, ['tagline'], '') || undefined,
         whatIBuilt: pickOptionalString(rec, ['whatIBuilt'], '') || undefined,
         features: featuresList && featuresList.length > 0 ? featuresList : undefined,
+        architecture: architectureList && architectureList.length > 0 ? architectureList : undefined,
+        keyImpact: keyImpactList && keyImpactList.length > 0 ? keyImpactList : undefined,
+        demoUrl: pickOptionalString(rec, ['demoUrl'], '') || undefined,
       }
     }
   }
@@ -1048,6 +1066,8 @@ function normalizeProjectRow(row: UnknownRecord, idx: number): ProjectItem | nul
   const tagline = pickOptionalString(row, ['tagline'], '') || impact
   const whatIBuilt = pickOptionalString(row, ['what_i_built', 'whatIBuilt'], '') || solution
   const features = pickStringArray(row.features, [])
+  const architecture = pickStringArray(row.architecture, [])
+  const keyImpact = pickStringArray(row.key_impact ?? row.keyImpact, [])
 
   return {
     id: String(row.id ?? row.slug ?? `project-${idx}`),
@@ -1064,11 +1084,14 @@ function normalizeProjectRow(row: UnknownRecord, idx: number): ProjectItem | nul
     solution,
     whatIBuilt,
     features,
+    architecture,
+    keyImpact,
     solutionHighlight: pickOptionalString(row, ['solution_highlight', 'solutionHighlight'], '') || undefined,
     impact,
     videoLabel: pickString(row, ['video_label', 'videoLabel', 'walkthrough_label'], 'View Case Study'),
     liveLabel: pickString(row, ['live_label', 'liveLabel'], 'Live Site'),
     loomUrl: pickOptionalString(row, ['loom_url', 'loomUrl', 'video_url', 'videoUrl'], ''),
+    demoUrl: pickOptionalString(row, ['demo_url', 'demoUrl'], '') || undefined,
     previewType: pickOptionalString(row, ['preview_type', 'previewType', 'slug'], '') || undefined,
     imageUrl: pickOptionalString(row, ['image_url', 'imageUrl', 'thumbnail_url', 'thumbnailUrl', 'preview_image_url'], ''),
     chips,
@@ -1197,6 +1220,9 @@ export async function fetchPortfolioData(): Promise<PortfolioData> {
       const tagline = override?.tagline || project.tagline
       const whatIBuilt = override?.whatIBuilt || project.whatIBuilt
       const features = override?.features && override.features.length > 0 ? override.features : project.features
+      const architecture =
+        override?.architecture && override.architecture.length > 0 ? override.architecture : project.architecture
+      const keyImpact = override?.keyImpact && override.keyImpact.length > 0 ? override.keyImpact : project.keyImpact
       return {
         ...project,
         status,
@@ -1208,6 +1234,9 @@ export async function fetchPortfolioData(): Promise<PortfolioData> {
         whatIBuilt,
         solution: whatIBuilt,
         features,
+        architecture,
+        keyImpact,
+        demoUrl: override?.demoUrl || project.demoUrl,
         videoLabel: override?.videoLabel || (project.videoLabel !== 'View Case Study' ? project.videoLabel : workMeta.defaultVideoLabel),
         liveLabel: override?.liveLabel || project.liveLabel || workMeta.defaultLiveLabel,
         badgeTone: override?.badgeTone || project.badgeTone,
@@ -1424,13 +1453,16 @@ export async function seedDefaultProjects(): Promise<ProjectItem[]> {
         tagline: def.tagline,
         whatIBuilt: def.whatIBuilt,
         features: def.features,
+        architecture: def.architecture,
+        keyImpact: def.keyImpact,
+        demoUrl: def.demoUrl,
       }
     }
   })
 
   await upsertSiteContentSection('work', {
     ...currentWork,
-    filterTabs: ['SaaS', 'Web'],
+    filterTabs: ['SaaS', 'Web', 'AI & Automation'],
     hideEmptyProjectsFallback: false,
     projectOverrides: overrides,
   })
@@ -1449,6 +1481,9 @@ export async function seedDefaultProjects(): Promise<ProjectItem[]> {
           whatIBuilt: def.whatIBuilt,
           solution: def.whatIBuilt,
           features: def.features,
+          architecture: def.architecture,
+          keyImpact: def.keyImpact,
+          demoUrl: def.demoUrl,
           videoLabel: def.videoLabel,
           liveLabel: def.liveLabel,
           badgeTone: def.badgeTone,
