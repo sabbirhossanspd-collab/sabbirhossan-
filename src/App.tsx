@@ -1479,8 +1479,20 @@ const DEFAULT_STACK_GROUP_META = [
 
 function Stack({ stack }: { stack: StackContent }) {
   const { isBn } = useLanguage()
+  const groups = stack.groups.length > 0 ? stack.groups : []
+  const [activeIndex, setActiveIndex] = useState(0)
+
+  const safeIndex = groups.length > 0 ? Math.min(activeIndex, groups.length - 1) : 0
+  const activeGroup = groups[safeIndex]
+  const fallback = DEFAULT_STACK_GROUP_META[safeIndex % DEFAULT_STACK_GROUP_META.length]
+  const bnCard = isBn ? BN_COPY.stack.cards[safeIndex] : undefined
+
   const eyebrow = isBn ? BN_COPY.stack.eyebrow : stack.eyebrow
   const title = isBn ? BN_COPY.stack.title : stack.title
+  const activeSubtitle = bnCard?.subtitle ?? activeGroup?.subtitle
+  const activeSpecs =
+    bnCard?.specs ??
+    (activeGroup?.specs && activeGroup.specs.length > 0 ? activeGroup.specs : fallback.specs)
 
   return (
     <section id="stack" className="bg-paper pb-16 md:pb-20">
@@ -1488,65 +1500,80 @@ function Stack({ stack }: { stack: StackContent }) {
         <div className="border-t border-line pt-14 md:pt-16">
           <SectionHeading eyebrow={eyebrow} title={title} />
 
-          <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-3">
-            {stack.groups.map((group, idx) => {
-              const fallback = DEFAULT_STACK_GROUP_META[idx % DEFAULT_STACK_GROUP_META.length]
-              const bnCard = isBn ? BN_COPY.stack.cards[idx] : undefined
-              const indexLabel = group.indexLabel || fallback.indexLabel
-              const cardTitle = bnCard?.title ?? group.category
-              const cardSubtitle = bnCard?.subtitle ?? group.subtitle
-              const specs = bnCard?.specs ?? (group.specs && group.specs.length > 0 ? group.specs : fallback.specs)
-
-              return (
-                <article
-                  key={group.category}
-                  className="flex h-full flex-col rounded-2xl border border-neutral-200/80 bg-white p-6 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_1px_2px_rgba(17,22,20,0.03)] transition-all duration-200 hover:-translate-y-0.5 hover:border-neutral-300 hover:shadow-[0_8px_30px_rgb(0,0,0,0.04)]"
+          {groups.length > 0 && (
+            <>
+              <div className="mt-8 flex justify-center">
+                <div
+                  role="tablist"
+                  aria-label={title}
+                  className="inline-flex max-w-full flex-wrap justify-center gap-1 rounded-full border border-neutral-200 bg-white p-1.5 shadow-sm"
                 >
-                  <div className="flex items-start justify-between gap-3">
-                    <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-200/60 bg-gradient-to-br from-emerald-50/90 to-teal-50/60 text-brand shadow-[inset_0_1px_0_rgba(255,255,255,0.85)]">
-                      {renderPortfolioIcon(group.icon ?? fallback.icon, 20, fallback.icon)}
-                    </span>
-                    <span className="pt-1 font-mono text-[11px] tracking-wider text-neutral-400 uppercase">
-                      {indexLabel}
-                    </span>
-                  </div>
-
-                  <h3 className="mt-5 font-display text-lg font-bold tracking-[-0.02em] text-ink">
-                    {cardTitle}
-                  </h3>
-
-                  {cardSubtitle && (
-                    <p className="mt-1.5 text-sm leading-relaxed text-body">{cardSubtitle}</p>
-                  )}
-
-                  <div className="mt-5 flex flex-wrap gap-1.5">
-                    {group.items.map((item) => (
-                      <span
-                        key={item.name}
-                        className="rounded-full border border-neutral-200/70 bg-paper px-2.5 py-1 font-mono text-xs font-medium text-ink transition-colors hover:border-neutral-300"
+                  {groups.map((group, idx) => {
+                    const isActive = idx === safeIndex
+                    const label = (isBn ? BN_COPY.stack.cards[idx]?.title : undefined) ?? group.category
+                    return (
+                      <button
+                        key={group.category}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        onClick={() => setActiveIndex(idx)}
+                        className={`relative rounded-full px-4 py-2 text-sm font-medium transition-colors md:px-5 ${
+                          isActive ? 'text-white' : 'text-neutral-500 hover:text-neutral-950'
+                        }`}
                       >
-                        {item.name}
-                      </span>
-                    ))}
-                  </div>
+                        {isActive && (
+                          <motion.span
+                            layoutId="stack-active-tab"
+                            className="absolute inset-0 rounded-full bg-neutral-950"
+                            transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                          />
+                        )}
+                        <span className="relative whitespace-nowrap">{label}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
 
-                  <div className="mt-auto pt-6">
-                    <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 border-t border-neutral-100 pt-4">
-                      {specs.map((spec) => (
-                        <span
-                          key={spec}
-                          className="inline-flex items-center gap-1.5 font-mono text-[11px] text-neutral-500"
-                        >
-                          <span className="h-1.5 w-1.5 rounded-full bg-brand" />
-                          {spec}
-                        </span>
-                      ))}
-                    </div>
+              {activeSubtitle && (
+                <p className="mx-auto mt-4 max-w-xl text-center text-sm leading-relaxed text-neutral-600 md:text-base">
+                  {activeSubtitle}
+                </p>
+              )}
+
+              <div
+                key={activeGroup.category}
+                role="tabpanel"
+                className="mx-auto mt-8 flex max-w-5xl flex-wrap justify-center gap-4"
+              >
+                {activeGroup.items.map((item) => (
+                  <div
+                    key={item.name}
+                    className="flex w-[150px] flex-col items-center justify-center gap-3 rounded-2xl border border-neutral-200/80 bg-white p-5 text-center transition-all duration-200 hover:-translate-y-0.5 hover:border-neutral-300 hover:shadow-[0_8px_24px_rgb(0,0,0,0.04)] sm:w-[168px]"
+                  >
+                    <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-neutral-100/80 text-neutral-800">
+                      {renderPortfolioIcon(item.icon, 20, 'braces')}
+                    </span>
+                    <span className="font-mono text-xs leading-snug text-neutral-800 sm:text-sm">
+                      {item.name}
+                    </span>
                   </div>
-                </article>
-              )
-            })}
-          </div>
+                ))}
+              </div>
+
+              {activeSpecs.length > 0 && (
+                <div className="mt-8 flex flex-wrap justify-center gap-x-6 gap-y-2 font-mono text-xs text-neutral-500">
+                  {activeSpecs.map((spec) => (
+                    <span key={spec} className="inline-flex items-center gap-2">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                      {spec}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
         </div>
       </div>
     </section>
